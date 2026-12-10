@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rrb/schemas/snapshots.json",
+  "title": "snap/1",
+  "description": "Cached restic snapshot listing produced by the root timer on bkup-01 (restic snapshots --json), read by the dashboard via puller. Repo passwords NEVER leave bkup-01.",
+  "type": "object",
+  "required": ["schema", "ok", "snapshots", "generations"],
+  "properties": {
+    "schema": { "const": "snap/1" },
+    "ok": { "type": "boolean" },
+    "error": { "type": ["string", "null"] },
+    "vm": { "type": "string", "description": "Prod host the repo belongs to, e.g. app-01." },
+    "snapshots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "time", "tag"],
+        "properties": {
+          "id": { "type": "string" },
+          "time": { "type": "string", "format": "date-time" },
+          "tag": { "type": "string" },
+          "paths": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "generations": { "type": "integer", "minimum": 2, "description": "MUST be >= 2 (P-5c); enforced by test." }
+  },
+  "additionalProperties": false
+}

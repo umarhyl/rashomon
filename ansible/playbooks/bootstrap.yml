@@ -1,0 +1,11 @@
+# Bootstrap playbook — VMs, packages, sshd hardening, systemd units.
+# Raw fallback: docs/runbook.md "Bootstrap a VM".
+# D1 task (M6). Fill in during Wave 1.
+---
+- name: Bootstrap all project VMs
+  hosts: all
+  become: true
+  tasks:
+    - name: Placeholder — packages per docs/runtime_manifest.md
+      ansible.builtin.debug:
+        msg: "TODO D1: apt packages, sshd_config.d/rrb.conf, systemd units per manifest row"

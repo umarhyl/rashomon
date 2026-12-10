@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rrb/schemas/heartbeat.json",
+  "title": "hb/1",
+  "description": "Sensor heartbeat written by the prod sensor (if deployed). Heartbeat loss = fail-safe abort condition on mgmt-01. mgmt poll continuity is the de-facto heartbeat when the sensor is cut.",
+  "type": "object",
+  "required": ["schema", "vm", "ts", "seq", "state"],
+  "properties": {
+    "schema": { "const": "hb/1" },
+    "vm": { "type": "string" },
+    "ts": { "type": "string", "format": "date-time" },
+    "seq": { "type": "integer", "description": "Monotonic sequence number, advances every 5 s." },
+    "state": { "enum": ["ok", "degraded", "q-overflow"] }
+  },
+  "additionalProperties": false
+}

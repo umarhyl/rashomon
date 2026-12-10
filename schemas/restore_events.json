@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rrb/schemas/restore_events.json",
+  "title": "restore/1",
+  "description": "Event stream emitted by restore.sh (via events_emitter.sh), pulled to mgmt-01 by puller.py, rendered by the dashboard restore panel. Timestamps in this stream are the RTO AUTHORITY (P-6).",
+  "type": "object",
+  "required": ["schema", "step", "status", "ts"],
+  "properties": {
+    "schema": { "const": "restore/1" },
+    "step": {
+      "enum": ["verify-generations", "select", "azcopy-download", "restic-restore", "verify", "report"]
+    },
+    "status": { "enum": ["ok", "fail", "aborted", "progress", "start"] },
+    "ts": { "type": "string", "format": "date-time", "description": "ISO 8601 UTC, restore host clock." },
+    "files_done": { "type": "integer", "description": "Progress events only: files processed so far." },
+    "files_total": {
+      "type": "integer",
+      "description": "MUST appear in the FIRST progress event of a verify phase (dashboard contract)."
+    },
+    "detail": { "type": ["string", "null"], "description": "Human-readable detail, e.g. error text or snapshot id." }
+  },
+  "additionalProperties": false
+}

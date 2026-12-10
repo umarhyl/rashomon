@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rrb/schemas/alert_record.json",
+  "title": "alert/1",
+  "description": "Alert record emitted by the mgmt-01 evaluator (sole alert authority) and rendered by the dashboard. policy_text MUST be the verbatim policy clause — rendered via lib/policy_render.py, never hand-written.",
+  "type": "object",
+  "required": [
+    "schema", "type", "vm", "watched_tree", "detected_at", "window_s",
+    "file_count", "trigger", "policy_ref", "policy_text", "action",
+    "event_count", "cooldown_until"
+  ],
+  "properties": {
+    "schema": { "const": "alert/1" },
+    "type": {
+      "description": "Alert category — one per attack card / policy clause family.",
+      "enum": ["mass-change", "blob-delete-attempt", "fw-drop", "credential-abuse", "sensor-suppressed", "ledger-tamper", "sensor-offline"]
+    },
+    "vm": { "type": "string", "description": "Host the event was observed on, e.g. app-01." },
+    "watched_tree": { "type": "string", "description": "Watched tree path, e.g. /srv/pubfiles." },
+    "detected_at": { "type": "string", "format": "date-time", "description": "mgmt-01 clock (chrony), ISO 8601 UTC." },
+    "window_s": { "type": "integer", "description": "Sliding window in seconds the count was computed over (600 for P-5a)." },
+    "file_count": { "type": "integer", "description": "Files changed/deleted/renamed within the window." },
+    "trigger": { "type": "string", "description": "Machine-readable trigger, e.g. 'file_count>threshold'." },
+    "policy_ref": { "type": "string", "description": "Policy clause ID, e.g. P-5a. Embedded in the alert title." },
+    "policy_text": { "type": "string", "description": "VERBATIM policy clause text, from lib/policy_render.py." },
+    "action": { "enum": ["alert-only", "abort", "abort+quarantine", "notify"], "description": "Fail-safe behavior taken." },
+    "event_count": { "type": "integer", "description": "Total events seen in the window (pre-dedup); carries the '>200/10min' proof." },
+    "cooldown_until": { "type": ["string", "null"], "format": "date-time", "description": "Dedup cooldown expiry; one alert per trip." },
+    "entropy_sample": { "type": ["number", "null"], "description": "Mean Shannon entropy of changed files (ransomware signal, sensor telemetry only)." }
+  },
+  "additionalProperties": false
+}
