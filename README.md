@@ -1,6 +1,6 @@
-# Rashomon — Ransomware-Ready Backup
+# ラショウモン (らしょうもん) — Rashomon
 
-Final project, Idea 8 — Network Security (ET234302), ITS FTEIC, Odd Semester 2026/2027.
+**Ransomware-Ready Backup** — Final project, Idea 8, Network Security, ITS FTEIC, Odd Semester 2026/2027.
 
 > A clean copy survives, and the restore is timed.
 
@@ -54,4 +54,3 @@ ops/         stop-all.sh  cost-ledger.csv
 
 Running Azure project · one PDF report · this private repo
 (invite: `Arrizki16`).
-
