@@ -81,3 +81,12 @@ D-13 | 2026-12-13 | Ruleset gap fixed: added app→db:5432 allow (app = DMZ
 analog, db = data zone per course zone model). The frozen plan ruleset had
 no prod→prod path — the app could never reach its database. All other
 plan rules unchanged.
+
+D-14 | 2026-12-13 | Peer subscription is driven by the M1 account via
+same-tenant RBAC (friend granted M1's user Contributor on their
+subscription). | Rejected: service principal (student accounts cannot
+register applications in the ITS tenant — "insufficient privileges");
+Lighthouse (heavier than needed). Friend's contribution: one role
+assignment + one az login; zero setup commands. Subscription IDs:
+hub e47e2951 (fw/app/db at 6/6 cores), peer 39677d40 (bkup/mgmt at 4/6,
+2 reserved for the per-drill restore VM).

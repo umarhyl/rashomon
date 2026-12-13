@@ -19,11 +19,11 @@ table inet fw {
   }
   set zone_bkup {
     type ipv4_addr; flags interval;
-    elements = { 10.11.30.0/24 }
+    elements = { 10.12.30.0/24 }
   }
   set zone_mgmt {
     type ipv4_addr; flags interval;
-    elements = { 10.11.90.0/24 }
+    elements = { 10.11.90.0/24, 10.12.90.0/24 }
   }
 
   chain forward {
@@ -36,7 +36,7 @@ table inet fw {
     ip saddr @zone_mgmt accept comment "mgmt admin"
 
     # crown jewel: backup pull (sshfs bridge rides SSH 22 ONLY)
-    ip saddr 10.11.30.5 ip daddr @zone_prod tcp dport 22 ct state new accept comment "backup pull"
+    ip saddr 10.12.30.5 ip daddr @zone_prod tcp dport 22 ct state new accept comment "backup pull"
 
     # intra-prod: app (DMZ analog) -> db (data zone), DB port only
     ip saddr 10.11.10.5 ip daddr 10.11.20.5 tcp dport 5432 ct state new accept comment "app to db"

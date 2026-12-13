@@ -6,6 +6,7 @@ Format: one row per artifact. Fill at commit time — never retro-fitted on D6.
 |----|-----------------|----------|-----------|----------|-------------|
 | E-01 | 2026-12-13T04:05Z | G1 transit proof: app-01→db-01:5432 Connection REFUSED (round-trip through fw-01: UDR→NSG-transit→nft-allow→db RST) AND app-01→db-01:22 timeout (nft policy drop). Run-command transcripts in team log. | P-1 | Act 0 | (this commit) |
 | E-02 | 2026-12-13T04:20Z | T-P1-udr-transit GREEN: UDR attached on snet-app/snet-db/snet-backup, fw-01 NIC IP forwarding enabled (test output in repo) | P-1 | Act 0 | (this commit) |
+| E-03 | 2026-12-13T13:40Z | Cross-subscription transit proof (peering Connected): mgmt-01(10.12.90.5)→app-01:22 OPEN via fw-01; app-01→bkup-01:22 DROPPED + fw deny counter=4 packets logged (S4 path, cross-sub); bkup-01→app/db:22 OPEN (crown-jewel allow); bkup-01→app:873 timeout (873 purged everywhere) | P-1 | Act 0/S4 | (this commit) |
 
 ## Rules
 
