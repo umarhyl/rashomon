@@ -90,3 +90,23 @@ Lighthouse (heavier than needed). Friend's contribution: one role
 assignment + one az login; zero setup commands. Subscription IDs:
 hub e47e2951 (fw/app/db at 6/6 cores), peer 39677d40 (bkup/mgmt at 4/6,
 2 reserved for the per-drill restore VM).
+
+D-15 | 2026-12-13 | WORM storage account lives on the hub subscription
+(strrbhub), not a third account. | Rejected: hosting on a separate
+subscription (isolation vs subscription-level compromise is outside the
+attack cards — host compromise is what matters and the storage firewall
+already denies prod). Network rules are cross-subscription either way
+because mgmt-01 (the blob client) lives in the peer VNet.
+
+D-16 | 2026-12-13 | Locked copy = container "worm-backups" with
+version-level immutability (enabled at container creation, 30-day period).
+Semantics validated on scratch containers (E-04): overwrite creates a new
+version (old retained), delete removes only the current marker (version
+data retained until expiry). Therefore RESTORE MUST SELECT BY VERSION ID,
+never the "latest" pointer — the pointer is attacker-mutable. Policy state
+is Unlocked until the witnessed lock ceremony before first real upload
+(locks are irreversible; scratch validated first per plan). Container-level
+immutability policy (non-versioning) rejected: overwrite slipped through
+(HTTP 201, no version retention) — delete-only protection is insufficient.
+Policy-set requires control-plane permission (immutabilityPolicies/write);
+data-plane identity correctly cannot lock.
