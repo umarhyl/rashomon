@@ -40,9 +40,8 @@ done
 
 # --- check 2: fw-01 IP forwarding enabled -----------------------------------
 echo "-- checking IP forwarding on fw-01"
-fwd=$(az network nic ip-config list -g "$RG" --nic-name fw-01-nic \
-       --query "[0].enableIPForwarding" -o tsv 2>/dev/null)
-if [[ "$fwd" != "True" ]]; then
+fwd=$(az network nic list -g "$RG" --query "[?starts_with(name,'fw-01')].enableIPForwarding" -o tsv 2>/dev/null | head -1)
+if [[ "${fwd,,}" != "true" ]]; then
   echo "FAIL: fw-01 IP forwarding not enabled ($fwd)"
   FAILURES=$((FAILURES+1))
 else
