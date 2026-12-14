@@ -1,0 +1,45 @@
+# /etc/systemd/system/restic-backup.service
+# M2 (P-1/P-2/P-5c). Abort-gated; no destructive restic subcommands.
+# Runs as root due to /etc/restic/*.pwd being root:0400 (see m2_open_items.md
+# for LoadCredential alternative). Hardening limits blast radius.
+[Unit]
+Description=RRB abort-gated restic backup (pull from read-only mounts)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/srv/agent/ABORT
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+# Abort gate + mount checks happen inside the wrapper (fail-closed).
+ExecStart=/usr/bin/python3 -m services.restic_wrapper.backup --config /etc/rrb/restic-wrapper.conf
+WorkingDirectory=/opt/rashomon
+Environment=PYTHONUNBUFFERED=1
+
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+# Allow read of config/mounts and write of repos/logs only.
+ReadWritePaths=/srv/restic /var/log/rrb /var/lib/rrb
+ReadOnlyPaths=/etc/rrb /etc/restic /mnt/pull /opt/rashomon
+# sshfs/FUSE mountpoints may appear under /mnt/pull; do not block FUSE.
+# CapabilityBoundingSet left minimal (mountpoint check/read paths only).
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+# SIGTERM must reach wrapper so it can terminate in-flight restic cleanly.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,28 @@
+# /etc/systemd/system/worm-copy.service
+# M2 (P-2/P-3). ABORT-gated. Runs restic check before upload.
+# SAS is read from a root-only file path or env configured outside this unit;
+# never passed on the command line.
+[Unit]
+Description=RRB WORM copy (restic check -> upload -> meta log)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/srv/agent/ABORT
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/rashomon
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m services.restic_wrapper.worm_copy --config /etc/rrb/restic-wrapper.conf
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/restic /var/log/rrb /var/lib/rrb
+ReadOnlyPaths=/etc/rrb /etc/restic /opt/rashomon
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
