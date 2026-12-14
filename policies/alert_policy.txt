@@ -2,11 +2,12 @@
 # Format: <POLICY_REF>|<ALERT TYPE>|<verbatim alert body>
 # Rendered by lib/policy_render.py; tested by tools/policy_sync.py (drift must be 0).
 # One line per alertable clause. Bodies must match policies/policy.md verbatim.
-# NOTE: D0 task — M3 author, M4 consumer, M5 verbatim gate. Fill in during C0.
+# Frozen at D0 sign-off (M5 policy-verbatim gate; M3 author, M4 consumer).
 
-P-5a|mass-change|PENDING D0 — verbatim clause text from policies/policy.md
-P-5a|blob-delete-attempt|PENDING D0 — verbatim clause text from policies/policy.md
-P-5a|fw-drop|PENDING D0 — verbatim clause text from policies/policy.md
-P-5a|credential-abuse|PENDING D0 — verbatim clause text from policies/policy.md
-P-5c|sensor-suppressed|PENDING D0 — verbatim clause text from policies/policy.md
-P-5c|sensor-offline|PENDING D0 — verbatim clause text from policies/policy.md
+P-5a|mass-change|An alert SHALL fire when more than 200 files change within 10 minutes on any watched tree; when any deletion of locked recovery data is attempted; when any connection from production toward the backup zone is dropped; and when the backup identity is used outside the backup zone.
+P-5a|blob-delete-attempt|An alert SHALL fire when more than 200 files change within 10 minutes on any watched tree; when any deletion of locked recovery data is attempted; when any connection from production toward the backup zone is dropped; and when the backup identity is used outside the backup zone.
+P-5a|fw-drop|An alert SHALL fire when more than 200 files change within 10 minutes on any watched tree; when any deletion of locked recovery data is attempted; when any connection from production toward the backup zone is dropped; and when the backup identity is used outside the backup zone.
+P-5a|credential-abuse|An alert SHALL fire when more than 200 files change within 10 minutes on any watched tree; when any deletion of locked recovery data is attempted; when any connection from production toward the backup zone is dropped; and when the backup identity is used outside the backup zone.
+P-5c|sensor-suppressed|On a tripped mass-change threshold the affected backup job SHALL abort and quarantine, with at least 2 clean generations retained; loss of the on-host sensor (heartbeat or poll continuity) SHALL be treated as a detection event of equal weight.
+P-5c|ledger-tamper|On a tripped mass-change threshold the affected backup job SHALL abort and quarantine, with at least 2 clean generations retained; loss of the on-host sensor (heartbeat or poll continuity) SHALL be treated as a detection event of equal weight.
+P-5c|sensor-offline|On a tripped mass-change threshold the affected backup job SHALL abort and quarantine, with at least 2 clean generations retained; loss of the on-host sensor (heartbeat or poll continuity) SHALL be treated as a detection event of equal weight.
