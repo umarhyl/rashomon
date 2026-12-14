@@ -1,6 +1,9 @@
-# Evidence register (P-7)
+# Evidence Register (P-7)
 
-Format: one row per artifact. Fill at commit time — never retro-fitted on D6.
+Owner (register & assembly): **M5 (`@queenta-wijaya`)**
+Rule: Each member commits and registers their **own** `[E-xx]` evidence at commit time — never retro-fitted on D6. M5 assembles and verifies completeness.
+
+## Evidence Log
 
 | ID | Timestamp (UTC) | Artifact | Policy ref | Act/Card | Commit hash |
 |----|-----------------|----------|-----------|----------|-------------|
@@ -9,15 +12,40 @@ Format: one row per artifact. Fill at commit time — never retro-fitted on D6.
 | E-03 | 2026-12-13T13:40Z | Cross-subscription transit proof (peering Connected): mgmt-01(10.12.90.5)→app-01:22 OPEN via fw-01; app-01→bkup-01:22 DROPPED + fw deny counter=4 packets logged (S4 path, cross-sub); bkup-01→app/db:22 OPEN (crown-jewel allow); bkup-01→app:873 timeout (873 purged everywhere) | P-1 | Act 0/S4 | (this commit) |
 | E-04 | 2026-12-13T14:45Z | WORM scratch validation (scratch + scratch2 on strrbhub): version-level immutability retains ALL versions through overwrite (201 = new version, old retained) AND marker-delete (202 removes current pointer only); 2 versions survived every attack; policy-set requires control-plane immutabilityPolicies/write (data-plane role correctly lacks it) | P-2 | S2 rehearsal | (this commit) |
 | E-05 | 2026-12-13T14:50Z | Production container worm-backups live: version-level WORM enabled + 30-day immutability (Unlocked until witnessed lock ceremony), 2 versions of test blob surviving overwrite attack; storage firewall default-deny (bypass None, shared-key disabled), only peer snet-mgmt via cross-sub VNet rule; mgmt-01 managed identity (20df950a) has Storage Blob Data Contributor scoped to the account | P-2, P-3 | Act 0/S2 | (this commit) |
+| E-06 | _PENDING_ | WORM 30-day container lock confirmation (`worm-backups`, witnessed by M5) | P-2 | Act 0 / G2 | _PENDING_ |
+| E-07 | _PENDING_ | `T-P2-worm` pass post-lock (upload OK; overwrite & delete HTTP 409 denied) | P-2 | Act 2 / S2 | _PENDING_ |
 | E-08 | 2026-12-15T07:01Z | Act-0 SHA-256 baseline manifest generated on `bkup-01` at `/var/lib/rrb/baselines/app-01.sha256` (28,890 bytes, 321 decoy files) | P-6 | Act 0, Act 4 / S3 | (this commit) |
 | E-09 | 2026-12-16T07:01Z | `restic snapshots` shows 27+ clean generations on `prod-01` & `db-01`; `worm-copy.service` + `worm-copy.timer` active via Managed Identity (D-18): `restic check` passed and uploaded 80 blobs + `_meta/logs/*.json` to `strrbhub/worm-backups` | P-2, P-5c | Act 0, Act 1, Act 4 | (this commit) |
+| E-10 | _PENDING_ | Per-member MFA verification screenshot/record (all 6 members) | P-4 | G2 | _PENDING_ |
 | E-11 | 2026-12-16T06:37Z | Live S1 mass-change detection: `tools/cryptlock_lite.py --max-files 250` (`06:37:08Z`, 12/12 scope & 3/3 kill-switch checks green) -> `mass-change` `alert/1` in `/var/lib/rrb-m3/alerts.jsonl` at `06:37:21.25Z` (13.1 s latency <=120 s, verbatim P-5a text, `policy_sync --check` 0 drift, `/etc/hosts` unchanged) | P-5a, P-5b | Act 1 / S1 | (this commit) |
 | E-12 | 2026-12-16T07:02Z | Live alert-driven two-host abort & between-batches proof: `/srv/agent/ABORT` created on `app-01` & `bkup-01`, `restic-backup.service` `LoadState=masked` & `ActiveState=inactive`, wrapper pre-flight exit `3`, live between-batches abort (`07:02:22Z`, `phase=between_batches`, `rc=3`, `db-01` unchanged at 27 snapshots), zero service-account `NOPASSWD` sudoers | P-5c | Act 1 / S1 | (this commit) |
 | E-13 | 2026-12-16T05:51Z | Log Analytics `poller-azactivity.timer` active: captured `storage-blob` `DeleteBlob` 403 denial (`b383785b-601e-0013-3d1c-8de573000000`) in `/var/lib/rrb-m3/azure.jsonl` and converted to `blob-delete-attempt` `alert/1` (genuine WORM 409 lock denial & Azure ingestion latency pending lock ceremony) | P-2, P-5a | Act 2 / S2 | (this commit) |
 | E-14 | 2026-12-16T06:35Z | Live S4 firewall drop: `app-01` -> `bkup-01:22` blocked at `06:35:13Z` -> `deny/1` in `/var/lib/rrb-m3/fw.jsonl` at `06:35:44Z` (31 s) -> verbatim P-5a `fw-drop` `alert/1` in `alerts.jsonl` at `06:35:51.65Z` (38.7 s end-to-end <=120 s) | P-1, P-5a | Act 3 / S4 | (this commit) |
+| E-15 | _PENDING_ | S3 timed restore event stream (`restore/1`, RTO ≤30 min) + 100% SHA-256 verification | P-6 | Act 4 / S3 | _PENDING_ |
+| E-16 | _PENDING_ | Dashboard 4-panel screenshot (snapshots, sparkline, MATCH ✓ alert feed, DENIED/restore) | P-5b, P-7 | Act 0–5 | _PENDING_ |
+| E-17 | _PENDING_ | `bkup-01` rebuild drill timing log + `stop-all.sh` deallocation proof | P-6, P-7 | Ops / D4–D5 | _PENDING_ |
+| E-18 | _PENDING_ | Final dry-run timing log + `demo-freeze` tag verification | P-7 | G6 | _PENDING_ |
+| E-19 | _PENDING_ | Frozen `policies/policy.md` + `policies/alert_policy.txt` + golden fixtures + `tools/policy_sync.py --check` (0 drift) | P-5b, P-7 | Act 0 / G0–G1 | _PENDING_ |
+
+## Traceability Matrix (P-1..P-7)
+
+Fill rows P-1..P-3 on D2, P-4..P-6 on D3, and finalize P-1..P-7 on D4 (included in Report body).
+
+| Policy | Control | Test | Alert | Evidence |
+|--------|---------|------|-------|----------|
+| **P-1** — Backup isolation & credential asymmetry | Pull-only sshfs over port 22; `fw-01` UDR + nftables zone drop; zero prod-initiated flows | `T-P1-udr-transit`, `T-P1-pull-only`, `T-P1-fw-drop` | `P-5a` `fw-drop` | E-01, E-02, E-03, E-14 |
+| **P-2** — Immutability & retention | Azure Blob WORM container (`worm-backups`, 30-day locked retention); append-only restic | `T-P2-worm`, `test_snapshots_schema.py` | `P-5a` `blob-delete-attempt` | E-04, E-05, E-09, E-13 _(pending lock: E-06, E-07)_ |
+| **P-3** — Least-privilege backup identity | Scoped backup identity / storage firewall default-deny; chrooted `internal-sftp` read-only pull user, key on `bkup-01` only | `T-P3-leastpriv`, `tools/sas_check.sh` | `P-5a` `credential-abuse` | E-05, E-14 |
+| **P-4** — Privileged access hardening | MFA enforced on all administrative console logins (JIT limitation documented for Azure for Students) | Manual per-member MFA audit | N/A (preventive) | _PENDING (E-10)_ |
+| **P-5a** — Detection thresholds | `mgmt-01` evaluator full-listing diff ≤30 s (>200 files/10 min); fw & Activity Log pollers | `test_evaluator.py`, `test_pollers.py` | `mass-change`, `blob-delete-attempt`, `fw-drop`, `credential-abuse` | E-11, E-13, E-14 |
+| **P-5b** — Alert delivery & verbatim policy | Single-source `lib/policy_render.py` + `policies/alert_policy.txt`; dashboard MATCH ✓; ≤120 s delivery | `test_policy_render.py`, `tools/policy_sync.py --check` | All `alert/1` records | E-11 _(pending: E-16, E-19)_ |
+| **P-5c** — Fail-safe abort & quarantine | ABORT flag pre-flight/between-batches + `systemctl stop/mask`; ≥2 clean generations retained | `test_abort_gate.py`, `test_snapshots_schema.py` | `sensor-offline`, `sensor-suppressed` | E-09, E-12 |
+| **P-6** — Recovery assurance | Isolated restore VM in `snet-mgmt` from locked copy; `restore/1` RTO stream + SHA-256 baseline check | `test_restore_events.py`, S3 timed drill | N/A (restore stream) | E-08 _(pending: E-15, E-17)_ |
+| **P-7** — Audit & evidence | Committed JSONL/log artifacts registered in `E-REGISTER.md` with unique IDs and commit hashes | `test_alert_record_schema.py`, G0–G6 gate audits | All alerts + `deny/1` | E-01..E-19 |
 
 ## Rules
 
-- Every claim sentence in report sections 4–8 carries an [E-xx] tag.
-- Each member tags their OWN evidence; M5 only assembles.
+- Every claim sentence in report sections 4–8 carries an `[E-xx]` tag.
+- Commit format: `type(scope): what [P-x] [E-yy]` (e.g. `test(blob): T-P2 delete-denial green [P-2] [E-07]`).
+- Each member tags and commits their **own** evidence; M5 only assembles and verifies.
 - Evidence = committed artifact + commit hash in this register.
