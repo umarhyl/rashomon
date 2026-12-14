@@ -1,0 +1,16 @@
+{
+  "schema": "alert/1",
+  "type": "mass-change",
+  "vm": "app-01",
+  "watched_tree": "/srv/pubfiles",
+  "detected_at": "2026-12-14T10:05:12Z",
+  "window_s": 600,
+  "file_count": 264,
+  "trigger": "file_count>threshold",
+  "policy_ref": "P-5a",
+  "policy_text": "An alert SHALL fire when more than 200 files change within 10 minutes on any watched tree; when any deletion of locked recovery data is attempted; when any connection from production toward the backup zone is dropped; and when the backup identity is used outside the backup zone.",
+  "action": "abort+quarantine",
+  "event_count": 264,
+  "cooldown_until": "2026-12-14T10:15:12Z",
+  "entropy_sample": 7.92
+}

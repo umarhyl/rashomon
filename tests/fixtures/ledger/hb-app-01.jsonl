@@ -1,0 +1,4 @@
+{"schema":"hb/1","vm":"app-01","ts":"2026-12-14T10:04:50Z","seq":101,"state":"ok"}
+{"schema":"hb/1","vm":"app-01","ts":"2026-12-14T10:04:55Z","seq":102,"state":"ok"}
+{"schema":"hb/1","vm":"app-01","ts":"2026-12-14T10:05:00Z","seq":103,"state":"ok"}
+{"schema":"hb/1","vm":"app-01","ts":"2026-12-14T10:05:05Z","seq":104,"state":"degraded"}

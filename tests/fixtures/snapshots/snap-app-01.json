@@ -1,0 +1,21 @@
+{
+  "schema": "snap/1",
+  "ok": true,
+  "error": null,
+  "vm": "app-01",
+  "snapshots": [
+    {
+      "id": "a1b2c3d4",
+      "time": "2026-12-13T10:00:00Z",
+      "tag": "scheduled-clean",
+      "paths": ["/mnt/pull/app-01/srv/pubfiles"]
+    },
+    {
+      "id": "e5f6a7b8",
+      "time": "2026-12-14T09:00:00Z",
+      "tag": "act0-baseline",
+      "paths": ["/mnt/pull/app-01/srv/pubfiles"]
+    }
+  ],
+  "generations": 2
+}
