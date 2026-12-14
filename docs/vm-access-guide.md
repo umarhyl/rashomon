@@ -39,12 +39,13 @@ az role assignment create \
 
 Find your object ID with: `az ad signed-in-user show --query id -o tsv`
 
-### Option B — just use the M1 workstation
+### Option B — coordinate through the M1 owner's laptop
 
-The M1 machine's `az` is logged in with both subscriptions. All the
-commands in this guide work from there unchanged. This is the simplest
-default for infra work; only M6 (Ansible) genuinely needs per-person
-setup, and that runs FROM mgmt-01 anyway.
+The M1 owner's **laptop** (not a VM — "M1" is the infra workstream/role)
+has `az` logged in with both subscriptions already. All the commands in
+this guide work from there unchanged, so for infra work you can pair with
+them instead of setting up your own credentials. Only M6 (Ansible) needs
+per-person setup, and that runs FROM mgmt-01 anyway.
 
 ## 2. Path 1 — az vm run-command (no network, no SSH key)
 
@@ -90,29 +91,37 @@ az vm run-command invoke -g rrg -n fw-01 --command-id RunShellScript \
 
 ## 3. Path 2 — SSH via mgmt-01 (the bastion pattern)
 
-### 3.1 One-time bastion setup (NOT DONE YET — do this first, once)
+### 3.1 Bastion setup — DONE (2026-12-14)
 
-No VM has a public IP, so your laptop can't SSH anywhere directly. The
-plan: give **mgmt-01** the only public IP; from there SSH to everything
-else over the VNet (the `mgmt admin` nftables rule allows it — verified
-in E-03).
+mgmt-01 has the project's only public IP: **70.153.186.33** (`mgmt-pip`,
+Standard/static). The NSG on snet-mgmt (`allow-ssh-admin`) admits SSH from
+the registered admin IPs only. The master private key is installed on
+mgmt-01 (`~/.ssh/id_rsa`, 0600) so the bastion can hop to every VM —
+verified working to fw-01, app-01, db-01, bkup-01 (restore-01 answers once
+started; it stays deallocated between drills).
+
+What was run (already done — for reference/rebuilds):
 
 ```bash
-# (hub-owner or anyone with rights) give mgmt-01 a public IP:
 az network public-ip create -g rrg-peer -n mgmt-pip \
   --sku Standard --allocation-method Static
 az network nic ip-config update -g rrg-peer --nic-name mgmt-01VMNic \
   -n ipconfigmgmt-01 --public-ip-address mgmt-pip
-az network public-ip show -g rrg-peer -n mgmt-pip --query ipAddress -o tsv
+
+# private key onto the bastion (the piece run-command-created VMs lack —
+# they share the PUBLIC key; the bastion needs the private half to hop):
+# from the laptop:
+scp ~/.ssh/id_rsa azureuser@70.153.186.33:/tmp/id_rsa
+ssh azureuser@70.153.186.33 'install -m 600 /tmp/id_rsa ~/.ssh/id_rsa && rm /tmp/id_rsa'
 ```
 
-The NSG on snet-mgmt (`allow-ssh-admin`) only admits your known admin IP(s)
-— teammates must add theirs:
+Teammates still need their admin IP registered (cumulative list — hub/peer
+owner runs):
 
 ```bash
 az network nsg rule update -g rrg-peer --nsg-name nsg-peer-edge \
   -n allow-ssh-admin \
-  --source-address-prefixes <IP1>/32 <IP2>/32 <IP3>/32 ...   # cumulative list
+  --source-address-prefixes <IP1>/32 <IP2>/32 <IP3>/32 ...
 ```
 
 ### 3.2 Your personal key
@@ -131,7 +140,7 @@ az vm run-command invoke -g rrg-peer -n mgmt-01 --command-id RunShellScript \
 ### 3.3 Daily driving
 
 ```bash
-ssh azureuser@<MGMT_PUBLIC_IP>          # onto the bastion
+ssh azureuser@70.153.186.33                  # laptop → bastion (mgmt-01)
 
 # from mgmt-01, by private IP:
 ssh azureuser@10.11.99.5               # fw-01
@@ -144,16 +153,16 @@ ssh azureuser@10.12.90.10              # restore-01 (start it first!)
 Copy files in/out:
 
 ```bash
-scp file azureuser@<MGMT_PUBLIC_IP>:~                     # laptop → bastion
-scp file azureuser@10.11.10.5:~                           # bastion → app-01
+scp file azureuser@70.153.186.33:~                     # laptop → bastion
+scp file azureuser@10.11.10.5:~                        # bastion → app-01
 # or tunnel port forwards for the dashboard:
-ssh -L 8443:10.12.90.5:8443 azureuser@<MGMT_PUBLIC_IP>    # then https://localhost:8443
+ssh -L 8443:10.12.90.5:8443 azureuser@70.153.186.33    # then https://localhost:8443
 ```
 
 ## 4. The access map (what talks to what)
 
 ```
-laptop ──(SSH 22, admin IPs only)──▶ mgmt-01 (public IP, bastion)
+laptop ──(SSH 22, admin IPs only)──▶ mgmt-01 (70.153.186.33, bastion)
 mgmt-01 ──(SSH 22, "mgmt admin" rule)──▶ every VM
 bkup-01 ──(SSH 22 to prod only, "backup pull")──▶ app-01, db-01
 app-01 ──(5432 only)──▶ db-01
@@ -166,7 +175,35 @@ anything else ──DROPPED + LOGGED──▶ (fw PROD->BKUP DENY counter)
 - **restore-01 is deallocated** — start with
   `az vm start -g rrg-peer -n restore-01`, deallocate again when done.
 
-## 5. Common tasks
+## 5. Access policy (who may touch what)
+
+Not everyone gets everything — per-VM ownership mirrors the workstreams:
+
+| Member | VMs (SSH via bastion) | Why |
+|---|---|---|
+| **M1** | ALL (incl. **fw-01 exclusively**) | built the infra; snapshots, stop-all, quota/ops |
+| **M2** | app-01, db-01, bkup-01 | sftp-pull accounts, sshfs bridge, restic repos, worm-copy |
+| **M3** | app-01, db-01 (sensor), mgmt-01 (evaluator + pollers) | detection software |
+| **M4** | mgmt-01, restore-01 (start per drill) | dashboard, restore.sh, timed drills |
+| **M5** | read-mostly (evidence capture; poking for oral prep OK) | report + traceability |
+| **M6** | from mgmt-01 only | Ansible control node lives there |
+
+Rules:
+
+1. **fw-01 is M1-only.** One bad rule edit black-holes the whole topology
+   (paid for in D-12). Changes go through the committed
+   `ansible/fw-bootstrap.sh`, not ad-hoc `nft` commands — that also keeps
+   the runtime manifest honest.
+2. **The master key is a bootstrap credential, not the end state.** Today
+   every VM trusts ONE key (M1's, now also on mgmt-01 for hopping) — that
+   is the build-phase compromise. As M2 builds the real service accounts
+   (sftp-pull, backup identity), each gets its own least-privilege key, and
+   the master becomes humans-only.
+3. Everyone above authenticates as `azureuser` with their personal key
+   (§3.2). Nobody shares login credentials; the git-log rule applies to
+   VM access too — your name, your actions.
+
+## 6. Common tasks
 
 ```bash
 # state of everything:
@@ -190,9 +227,15 @@ bash ops/stop-all.sh            # (hub VMs; peer VMs: see known follow-ups)
 
 ## Known follow-ups
 
-- Bastion (public IP on mgmt-01) not yet created — §3.1 is the exact recipe.
+- ~~Bastion (public IP on mgmt-01) not yet created~~ **DONE** — see §3.1.
 - `ops/stop-all.sh` only covers hub VMs; extend with peer sub before relying on it.
 - `nsg-internal/allow-mgmt-dash` (hub) still has the pre-split 10.11.90.0/24
   source prefix — widen to 10.12.90.0/24 if the dashboard is reached
   cross-subnet (SSH tunnel from bastion avoids the issue entirely).
 - Teammate keys: only M1's key is installed anywhere; §3.2 to add yours.
+- Bastion cost note: `mgmt-pip` (Standard SKU) bills ~USD 0.005/hr
+  (~USD 3.6/month) while attached — attach/detach it if the project pauses
+  long, or accept it as the price of convenient access.
+- Master private key now lives on mgmt-01 (by design — it's the hop
+  credential). Real service accounts (M2's sftp-pull etc.) get their own
+  least-privilege keys; the master stays for humans only.
