@@ -137,26 +137,71 @@ az vm run-command invoke -g rrg-peer -n mgmt-01 --command-id RunShellScript \
 # (repeat per VM: rrg for fw/app/db, rrg-peer for bkup/mgmt/restore)
 ```
 
-### 3.3 Daily driving
+### 3.3 Daily driving — the ssh-config way (recommended)
 
-```bash
-ssh azureuser@70.153.186.33                  # laptop → bastion (mgmt-01)
+Create `~/.ssh/config` on YOUR laptop. One explicit Host block per machine
+— do NOT merge them into a multi-host pattern with separate HostName
+lines (the HostName only binds to the last pattern; other aliases fall
+back to being treated as literal DNS names, which the bastion cannot
+resolve: "Temporary failure in name resolution"). Also: command-line `-i`
+does NOT apply to the ProxyJump hop — config-file IdentityFile does, so
+the config is the only form that works with jumps:
 
-# from mgmt-01, by private IP:
-ssh azureuser@10.11.99.5               # fw-01
-ssh azureuser@10.11.10.5               # app-01
-ssh azureuser@10.11.20.5               # db-01
-ssh azureuser@10.12.30.5               # bkup-01
-ssh azureuser@10.12.90.10              # restore-01 (start it first!)
+```
+Host rrb-bastion
+    HostName 70.153.186.33
+    User azureuser
+    IdentityFile ~/.ssh/rashomon        # your key, adjust the filename
+
+Host rrb-app
+    HostName 10.11.10.5
+    User azureuser
+    IdentityFile ~/.ssh/rashomon
+    ProxyJump rrb-bastion
+
+Host rrb-db
+    HostName 10.11.20.5
+    User azureuser
+    IdentityFile ~/.ssh/rashomon
+    ProxyJump rrb-bastion
+
+Host rrb-bkup
+    HostName 10.12.30.5
+    User azureuser
+    IdentityFile ~/.ssh/rashomon
+    ProxyJump rrb-bastion
+
+Host rrb-mgmt
+    HostName 10.12.90.5
+    User azureuser
+    IdentityFile ~/.ssh/rashomon
+    ProxyJump rrb-bastion
+
+Host rrb-restore
+    HostName 10.12.90.10
+    User azureuser
+    IdentityFile ~/.ssh/rashomon
+    ProxyJump rrb-bastion
 ```
 
-Copy files in/out:
+(Only keep the hosts M1 registered your key for. `ssh-add` your key once
+per session so the passphrase isn't re-prompted per hop.)
+
+Then it's just:
 
 ```bash
-scp file azureuser@70.153.186.33:~                     # laptop → bastion
-scp file azureuser@10.11.10.5:~                        # bastion → app-01
-# or tunnel port forwards for the dashboard:
-ssh -L 8443:10.12.90.5:8443 azureuser@70.153.186.33    # then https://localhost:8443
+ssh rrb-bkup                             # laptop → bastion → bkup-01
+scp myfile rrb-bkup:~
+ssh -L 8443:rrb-mgmt:8443 rrb-bastion    # dashboard tunnel
+```
+
+### 3.4 Direct form (no ssh-config)
+
+```bash
+ssh azureuser@70.153.186.33              # onto the bastion only
+# from mgmt-01, hop by private IP:
+ssh azureuser@10.11.10.5                 # app-01 (etc.)
+scp file azureuser@10.11.10.5:~          # bastion → app-01
 ```
 
 ## 4. The access map (what talks to what)
