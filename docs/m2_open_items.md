@@ -1,0 +1,86 @@
+# M2 open items / decisions log (D2 handoff)
+
+This file records ambiguities encountered during M2 local implementation,
+the safe default chosen, and who must confirm on gate day. It exists because
+I worked autonomously with no ability to ask follow-up questions.
+
+## Must-confirm (top)
+
+1. **Create-only SAS (`sp=c`) vs `azcopy sync` (UNVERIFIED).**
+   - Ambiguity: plan says "azcopy sync ... --delete-destination=false" and also "copy identity = create-only SAS (sp=c)". `azcopy sync` may need to enumerate destination (list) which `sp=c` does not grant.
+   - Safe default: worm copy uses configurable method, default `copy` with `--overwrite=false` (no destination enumeration). `sync` is available only as explicit config option and is marked UNVERIFIED.
+   - Confirm with: M2 owner + M1 (Azure) before D2. Evidence: scratch-container dry run showing which method succeeds with `sp=c`.
+   - Files: `services/restic_wrapper/worm_copy.py`, `services/restic_wrapper/deploy/restic-wrapper.conf.example`, `tools/sas_check.sh`.
+
+2. **Azure Storage firewall / network path (bkup-01 outbound to Blob).**
+   - Ambiguity: plan states storage firewall allowing only mgmt-01 in some places, but worm copy runs from bkup-01 and manifest allows bkup-01 outbound 443->blob.
+   - Safe default: no firewall rule change in code; documented assumption that bkup-01 can reach the Blob endpoint over 443.
+   - Confirm with: M1 (infra) and M2. Must be consistent with P-1 (no prod credentials) and network policy.
+
+3. **IP mismatch (docs 10.11.x vs real deployment uses 10.12.x for bkup/mgmt per SSH config).**
+   - Ambiguity: docs/manifests show 10.11.x; actual environment may differ.
+   - Safe default: no IP/hostname hardcoded anywhere in M2 code or scripts; all endpoints come from config/env.
+   - Confirm with: M1 + all members. Update manifests/config on real hosts.
+
+## Defaults applied
+
+4. **ABORT flag path/writer ambiguity (abort.md vs read-only mount).**
+   - Ambiguity: `docs/abort.md` says flag is on prod host and "checked by the wrapper on bkup-01's side of the bridge" but pull is read-only/chrooted.
+   - Safe default: `abort_flag` path is configurable (`/srv/agent/ABORT` default). Wrapper treats flag as present only when the path exists. With default `abort_strict=false`, an unreadable path does NOT abort (avoids false-positive aborts). `abort_strict=true` makes unreadable-path abort.
+   - Who writes the flag: NOT DECIDED by M2. Must be confirmed (mgmt-side marker visible to bkup, or a local bkup path controlled by mgmt stop/mask flow).
+   - Confirm with: M3 (evaluator/abort authority) + M2.
+
+5. **"Batch" definition / mid-run abort semantics.**
+   - Ambiguity: "between batches" not concretely defined.
+   - Safe default: batch = one repo/mount pair (`batches[]` entry). Wrapper checks ABORT preflight, before each batch, and immediately before invoking restic. If ABORT appears after a batch completes, next batch is not started. A started restic backup is terminated on SIGTERM (best effort) and the wrapper exits non-zero; test asserts snapshot count unchanged for the not-started batch.
+   - Confirm with: M3.
+
+6. **snap/1 schema requires `generations >= 2` but real state may be <2.**
+   - Ambiguity: schema/contract tension.
+   - Safe default: producer publishes honest `generations` count and sets `ok=false` with error when <2. It does NOT lie to satisfy schema minimum. Schema remains unchanged (M2 not allowed).
+   - Confirm with: M4/M5 (schema owner) and M2.
+
+7. **Script name sas_check.sh vs sas_check.py.**
+   - Safe default: `tools/sas_check.sh` (matches issue). Python not used.
+
+8. **T-P2-worm / T-P3-leastpriv format.**
+   - Safe default: gate-day shell scripts under `tests/gate/` (red stubs now). Pytest covers local logic with stubs (`tests/test_sas_check.py`).
+
+9. **restic-backup.service user.**
+   - Safe default: `root` with strong systemd hardening because `/etc/restic/*.pwd` is root:0400.
+   - Alternative (not implemented): `DynamicUser`/`LoadCredential` + ACLs; confirm with M1/M2.
+
+10. **Timer cadence.**
+   - Safe default: restic-backup hourly (`OnCalendar=hourly`), snapshots-cache every 60s. Both manually triggerable.
+
+11. **DB type unknown (PRD Q-1).**
+   - Safe default: `tools/generate_db_dump.sh` supports `RRB_DUMP_CMD`; default writes deterministic synthetic SQL dump.
+
+12. **WORM copy ABORT + restic check ordering.**
+   - Safe default: ABORT checked before job and before each repo; `restic check` runs before any upload for that repo.
+
+13. **Evidence IDs.**
+   - Safe default: no E-xx invented; suggested commits use `[E-??]`.
+
+## DOCX-vs-repo conflicts found
+
+14. **DOCX says "azcopy sync" for WORM copy; issue/manifest implies create-only SAS.**
+   - Chose safe default #1 (copy default, sync optional/UNVERIFIED).
+
+15. **Manifest says snapshots-cache.timer only; plan text mentions snapshots-cache root timer.**
+   - Implemented as service+timer pair (matches systemd practice).
+
+16. **`lib/wire.py` is a stub (NotImplementedError) but contracts mention it.**
+   - `snapshots_cache.py` implements atomic publish locally (tmp+fsync+rename) to avoid depending on stub. Can be switched to `lib.wire.atomic_publish` once M3 implements it.
+   - Confirm with: M3.
+
+17. **Existing tests import pytest but pytest is not installed in this environment.**
+   - Local verification used a minimal unittest runner; tests themselves are pytest-compatible. CI/devbox should install pytest.
+   - Confirm with: team.
+
+## Person confirmation map
+
+- M1 (infra/firewall): items 2,3,9, storage firewall, IP plan.
+- M2 (pipeline owner): items 1,4,5,10,12.
+- M3 (abort/evaluator): items 4,5.
+- M4/M5 (dashboard/schema/evidence): items 6,13,16,17.

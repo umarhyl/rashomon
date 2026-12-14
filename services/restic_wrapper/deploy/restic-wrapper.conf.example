@@ -1,0 +1,36 @@
+{
+  "abort_flag": "/srv/agent/ABORT",
+  "abort_strict": false,
+  "restic_bin": "restic",
+  "mountpoint_bin": "mountpoint",
+  "log_path": "/var/log/rrb/restic-wrapper.jsonl",
+  "batches": [
+    {
+      "name": "prod-01",
+      "vm": "app-01",
+      "repo": "/srv/restic/prod-01",
+      "mount": "/mnt/pull/app-01",
+      "password_file": "/etc/restic/prod-01.pwd",
+      "tag": "scheduled"
+    },
+    {
+      "name": "db-01",
+      "vm": "db-01",
+      "repo": "/srv/restic/db-01",
+      "mount": "/mnt/pull/db-01",
+      "password_file": "/etc/restic/db-01.pwd",
+      "tag": "scheduled"
+    }
+  ],
+  "worm": {
+    "enabled": false,
+    "method": "copy",
+    "azcopy_bin": "azcopy",
+    "container_url_env": "RRB_WORM_CONTAINER_URL",
+    "sas_env": "RRB_WORM_SAS",
+    "sas_file": "/etc/rrb/worm.sas",
+    "log_prefix": "_meta/logs",
+    "scratch_container_name": "scratch",
+    "real_container_name": "worm-backups"
+  }
+}
