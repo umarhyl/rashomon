@@ -10,6 +10,17 @@ def load(name):
     return unit
 
 
+def test_firewall_uses_unit_credential_and_pinned_host():
+    service = load("poller-fwjournald.service")["Service"]
+    assert service["LoadCredential"] == "fwjournal:/etc/rrb/keys/fwjournal"
+    config = Path("services/poller_fwjournald/deploy/ssh_config").read_text()
+    assert "Host rrb-fw-journal" in config
+    assert "User fwjournal" in config
+    assert "IdentityFile ${CREDENTIALS_DIRECTORY}/fwjournal" in config
+    assert "StrictHostKeyChecking yes" in config
+    assert "UserKnownHostsFile /etc/rrb/fw_known_hosts" in config
+
+
 @pytest.mark.parametrize("name,module,filename", [
     ("evaluator", "evaluator.pull", "alerts.jsonl"),
     ("poller-fwjournald", "poller_fwjournald", "fw.jsonl"),

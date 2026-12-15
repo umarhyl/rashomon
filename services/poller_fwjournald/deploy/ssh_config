@@ -1,0 +1,10 @@
+Host rrb-fw-journal
+    HostName 10.11.99.5
+    User fwjournal
+    IdentityFile ${CREDENTIALS_DIRECTORY}/fwjournal
+    UserKnownHostsFile /etc/rrb/fw_known_hosts
+    StrictHostKeyChecking yes
+    IdentitiesOnly yes
+    BatchMode yes
+    ForwardAgent no
+    ClearAllForwardings yes
