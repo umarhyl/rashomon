@@ -110,3 +110,55 @@ of Activity Log, deduplicates overlapping results, and reports a failed run if
 either source fails. Check service logs as well as timer state. For G2
 verify a real denial from each source and measure end-to-end latency.
 The dashboard puller still needs to ingest the separate spools.
+
+## M3 to M4 dashboard handoff
+
+All three source files below are local to mgmt-01. They are private M3
+spools, not dashboard files. M4 owns the puller and its destination tree.
+
+| M3 source | Record | Dashboard destination |
+| --- | --- | --- |
+| `/var/lib/rrb-m3/alerts.jsonl` | [alert/1](../schemas/alert_record.json) | `/var/lib/rrb/alerts/alerts.jsonl` |
+| `/var/lib/rrb-m3/fw.jsonl` | [deny/1](../schemas/deny.json), `source=fw` | `/var/lib/rrb/deny/deny.jsonl` |
+| `/var/lib/rrb-m3/azure.jsonl` | deny/1, `source=activity-log` or `storage-blob` | `/var/lib/rrb/deny/deny.jsonl` |
+
+The files are append-only JSONL. They may not exist until their producer
+emits its first event. Readers skip incomplete trailing lines. The puller
+must validate records against their schemas, combine the two deny sources,
+avoid duplicates across repeated reads and remain the single writer of each
+destination. Arrange narrowly scoped read access for the puller without
+exposing service credentials. Flask reads only the destination tree. Alert
+text comes from the policy renderer and is compared with the recorded text
+at render time, as specified in the PRD.
+
+The current evaluator emits alerts when conditions trip. It does not publish
+a continuous change-rate series. M4 should treat that panel as unavailable
+until a schema-shaped source and its producer are agreed and tested.
+Denial rows are evidence records. They do not by themselves establish that
+the corresponding alert has fired.
+
+## G2 and G3 evidence checklist
+
+The following observations were made on 15 December 2026. Recheck state before
+the drill and record timestamps and commit or deployment revisions with the
+evidence.
+
+- [x] Firewall collector returned 33 unique rows across repeated pulls on
+  mgmt-01. This does not replace a fresh G2 drop and latency measurement.
+- [x] Local evaluator fixtures produced a mass-change alert. The 42 M3 tests
+  passed after syncing the branch with main.
+- [x] In simulated M2 wrapper tests, an abort before the first batch started
+  none, and an abort after the app batch prevented the DB batch from starting.
+  SSH, systemd and restic were mocked.
+- [ ] G2: M2 and M3 verify the dedicated read-only listing account and host
+  key, select 250 disposable files and agree on a test window. Verify a full
+  baseline, then measure alert delivery within 120 seconds of the threshold.
+- [ ] G2: verify a fresh firewall drop and a genuine Blob denial separately,
+  including the source event time, row, alert and end-to-end latency. The
+  Blob diagnostic stream was not yet visible in the last M3 check.
+- [ ] G3: agree on restricted abort receivers and service mask handling with
+  M2 using the [abort handoff](abort.md#handoff-before-g3). Record snapshot
+  counts before and after the coordinated drill, the service state and at
+  least two clean generations. Do not treat a local simulation as proof.
+- [ ] M4: confirm puller access and verify the published alert and deny records
+  render under the dashboard account without access to M3 credentials.
