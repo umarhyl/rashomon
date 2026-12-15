@@ -103,3 +103,17 @@ printed, and worm-backups is never touched before the lock is confirmed.
 - [E-??] worm-backups lock confirmation
 - [E-??] first real copy + meta log
 - [E-??] T-P1/T-P2/T-P3 outputs
+
+## M1 update (2026-12-15): storage path OPEN for bkup-01
+
+The blob network path is verified working — do not treat it as an
+assumption anymore:
+
+- `strrbhub` firewall allows snet-backup (VNet rule + service endpoint, alongside snet-mgmt)
+- bkup-01 has a managed identity: Storage Blob Data Contributor scoped to strrbhub
+- Verified from bkup-01: IMDS token → `GET /?restype=container&comp=list` → **HTTP 200** (with `x-ms-version: 2023-11-03` header; older default versions reject Bearer auth)
+
+Practical notes for the copy job:
+- azcopy honors managed identity via OAuth; if you use raw REST instead, include `x-ms-version: 2023-11-03` — Bearer auth is rejected on older API versions (that cost 20 minutes to find).
+- SAS path (sp=c, container-scoped) remains supported for the sas_check gate test — ask M1 to mint it when you reach that step.
+- Restore read-SAS (sp=rl) is minted per-drill by M1, not stored.

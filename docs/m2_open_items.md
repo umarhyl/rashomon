@@ -13,14 +13,13 @@ I worked autonomously with no ability to ask follow-up questions.
    - Files: `services/restic_wrapper/worm_copy.py`, `services/restic_wrapper/deploy/restic-wrapper.conf.example`, `tools/sas_check.sh`.
 
 2. **Azure Storage firewall / network path (bkup-01 outbound to Blob).**
-   - Ambiguity: plan states storage firewall allowing only mgmt-01 in some places, but worm copy runs from bkup-01 and manifest allows bkup-01 outbound 443->blob.
-   - Safe default: no firewall rule change in code; documented assumption that bkup-01 can reach the Blob endpoint over 443.
-   - Confirm with: M1 (infra) and M2. Must be consistent with P-1 (no prod credentials) and network policy.
+   - ~~Ambiguity: plan states storage firewall allowing only mgmt-01 in some places, but worm copy runs from bkup-01 and manifest allows bkup-01 outbound 443->blob.~~
+   - **RESOLVED by M1 (2026-12-15):** storage account `strrbhub` network rules now allow BOTH `snet-mgmt` AND `snet-backup` (cross-subscription VNet rules; Microsoft.Storage service endpoint enabled on both peer subnets). Additionally, **bkup-01 has a managed identity with Storage Blob Data Contributor scoped to strrbhub** — so worm_copy can authenticate as the VM identity (azcopy `--login`-style / OAuth) OR via SAS, whichever the code uses. **Verified from bkup-01 itself: token via IMDS → list containers → HTTP 200.** No config assumption needed anymore; the 443 path is proven.
 
 3. **IP mismatch (docs 10.11.x vs real deployment uses 10.12.x for bkup/mgmt per SSH config).**
-   - Ambiguity: docs/manifests show 10.11.x; actual environment may differ.
-   - Safe default: no IP/hostname hardcoded anywhere in M2 code or scripts; all endpoints come from config/env.
-   - Confirm with: M1 + all members. Update manifests/config on real hosts.
+   - ~~Ambiguity: docs/manifests show 10.11.x; actual environment may differ.~~
+   - **RESOLVED by M1 (2026-12-15):** authoritative addresses (D-11 split topology):
+     fw-01 10.11.99.5 · app-01 10.11.10.5 · db-01 10.11.20.5 · **bkup-01 10.12.30.5** · **mgmt-01 10.12.90.5** · restore-01 10.12.90.10. Hub sub = e47e2951 (rrg), peer sub = 39677d40 (rrg-peer). M2's no-hardcoding choice stands — endpoints via config/env; use these values when filling `restic-wrapper.conf` on real hosts. `docs/runtime_manifest.md` on main is the maintained source of truth for addresses.
 
 ## Defaults applied
 

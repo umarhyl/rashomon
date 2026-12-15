@@ -32,5 +32,6 @@
     "log_prefix": "_meta/logs",
     "scratch_container_name": "scratch",
     "real_container_name": "worm-backups"
-  }
+  },
+  "_auth_note": "Two supported auth paths for the copy step (M1, D-18): (a) managed identity — bkup-01 has Storage Blob Data Contributor scoped to strrbhub; azcopy picks it up via 'azcopy login --identity' or OAuth flow, no SAS needed; (b) create-only SAS (sp=c) via sas_file/sas_env — required anyway for the sas_check gate test. Default to whichever worm_copy.py implements; both network paths verified from bkup-01 (HTTP 200 via IMDS token)."
 }
