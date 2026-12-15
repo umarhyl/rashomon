@@ -67,11 +67,12 @@ sudo systemctl start poller-azactivity.service
 systemctl show -p Result -p ExecMainStatus poller-fwjournald.service poller-azactivity.service
 ```
 
-Verify the dedicated `rrb-app-listing` account before starting the evaluator.
-The first successful
-listing establishes a baseline. A failed pull emits sensor-offline once per
-outage. The action field requests containment. A separate abort helper
-must execute and verify it. Do not count a fixture run as live evidence.
+Verify the dedicated `rrb-app-listing` account and complete the
+[abort handoff](abort.md#handoff-before-g3) before starting the evaluator.
+The first successful listing establishes a baseline. Service mode requests
+containment on mass change or poll loss, including a failed first pull.
+The foreground command without an output path only prints alerts.
+Do not count a fixture run as live evidence.
 
 The firewall collector runs once and deduplicates by journal cursor in its
 own spool. M4's puller owns the dashboard files. For G2 verify a fresh
