@@ -228,7 +228,7 @@ Not everyone gets everything — per-VM ownership mirrors the workstreams:
 |---|---|---|
 | **M1** | ALL (incl. **fw-01 exclusively**) | built the infra; snapshots, stop-all, quota/ops |
 | **M2** | app-01, db-01, bkup-01 | sftp-pull accounts, sshfs bridge, restic repos, worm-copy |
-| **M3** | app-01, db-01 (sensor), mgmt-01 (evaluator + pollers) | detection software |
+| **M3** | app-01, db-01 (sensor), mgmt-01 (evaluator + pollers), **bkup-01 (shared w/ M2 — abort seam)** | detection software; abort integration is co-owned with M2 (docs/abort.md) |
 | **M4** | mgmt-01, restore-01 (start per drill) | dashboard, restore.sh, timed drills |
 | **M5** | read-mostly (evidence capture; poking for oral prep OK) | report + traceability |
 | **M6** | from mgmt-01 only | Ansible control node lives there |
