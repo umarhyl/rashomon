@@ -13,7 +13,10 @@ JSONL, one row per denied/blocked event:
 ```
 
 - `activity-log` records S2 control-plane container deletes rejected as Forbidden.
-- `storage-blob` reads [StorageBlobLogs](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/storagebloblogs).
+- `storage-blob` reads [Blob resource logs](https://learn.microsoft.com/en-us/azure/storage/blobs/monitor-blob-storage-reference)
+  from `strrbdiag` or the equivalent StorageBlobLogs table. Only the path
+  from the request URI is retained. The detail includes the request time
+  and correlation ID for matching evidence.
   S2 covers selected delete and write requests denied with 403 or an
   immutability-specific 409. S4 covers denied reads and listings (403).
   A denial alone cannot establish identity misuse or prove immutability.
