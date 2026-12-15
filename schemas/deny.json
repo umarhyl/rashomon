@@ -5,7 +5,7 @@
   "required": ["schema", "source", "ts", "card", "src", "dst", "action", "result", "detail"],
   "properties": {
     "schema": {"const": "deny/1"},
-    "source": {"enum": ["fw", "activity-log"]},
+    "source": {"enum": ["fw", "activity-log", "storage-blob"]},
     "ts": {"type": "string", "format": "date-time"},
     "card": {"enum": ["S2", "S4"]},
     "src": {"type": "string"},
