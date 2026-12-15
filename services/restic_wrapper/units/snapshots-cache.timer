@@ -1,0 +1,11 @@
+# /etc/systemd/system/snapshots-cache.timer
+[Unit]
+Description=RRB snapshots cache timer (60s)
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+Unit=snapshots-cache.service
+
+[Install]
+WantedBy=timers.target

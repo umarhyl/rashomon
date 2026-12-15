@@ -1,0 +1,24 @@
+# /etc/systemd/system/snapshots-cache.service
+# M2: publish snap/1 cache for dashboard (root; passwords never leave bkup-01).
+[Unit]
+Description=RRB snapshots cache publisher (snap/1)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/rashomon
+Environment=PYTHONUNBUFFERED=1
+# One service instance per repo can be templated later; default runs both via wrapper script.
+ExecStart=/usr/bin/python3 -m services.restic_wrapper.snapshots_cache_all --config /etc/rrb/restic-wrapper.conf
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/rrb/snapshots /var/log/rrb
+ReadOnlyPaths=/etc/rrb /etc/restic /srv/restic /opt/rashomon
+
+[Install]
+WantedBy=multi-user.target

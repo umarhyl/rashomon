@@ -1,0 +1,13 @@
+# /etc/systemd/system/restic-backup.timer
+# M2: scheduled pull backup. Manually triggerable via: systemctl start restic-backup.service
+[Unit]
+Description=RRB restic backup timer (abort-gated)
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=120
+Unit=restic-backup.service
+
+[Install]
+WantedBy=timers.target
