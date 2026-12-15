@@ -40,6 +40,16 @@ def test_evaluator_uses_separate_abort_credentials():
     assert "UserKnownHostsFile /etc/rrb/abort_known_hosts" in config
 
 
+def test_evaluator_listing_uses_separate_credential_and_pinned_host():
+    service = Path("services/units/evaluator.service").read_text()
+    config = Path("services/evaluator/ssh_config").read_text()
+    assert "LoadCredential=app-listing:/etc/rrb/keys/app-listing" in service
+    assert "Host rrb-app-listing" in config
+    assert "IdentityFile ${CREDENTIALS_DIRECTORY}/app-listing" in config
+    assert "StrictHostKeyChecking yes" in config
+    assert "UserKnownHostsFile /etc/rrb/app_known_hosts" in config
+
+
 @pytest.mark.parametrize("name,module,filename", [
     ("evaluator", "evaluator.pull", "alerts.jsonl"),
     ("poller-fwjournald", "poller_fwjournald", "fw.jsonl"),

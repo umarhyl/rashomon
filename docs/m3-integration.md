@@ -31,6 +31,22 @@ Keep the restricted SSH identities and known-hosts file outside home
 directories because the units use ProtectHome. The evaluator and firewall
 collector both use `/etc/rrb/ssh_config`.
 
+For the app listing, install [listing-shell](../services/evaluator/listing-shell)
+as the fixed shell and forced command for a dedicated `rrb-listing` account.
+The shell accepts only the literal request `listing` and returns NUL-delimited
+metadata. Restrict the key to mgmt-01, disable forwarding and PTY, and keep
+authorized keys root-owned. Install the [listing host block](../services/evaluator/ssh_config),
+pin app-01's verified host key, and provision the systemd `app-listing`
+credential separately from the firewall and abort keys.
+
+On 15 December 2026, a dedicated listing account was installed on app-01.
+From mgmt-01, two listing pulls as `rrb-m3` returned identical metadata for
+321 files. A request for `id` failed. This confirms listing access only.
+The mgmt abort keys and pinned host keys were provisioned separately. The
+app receiver authenticates with its dedicated key, rejects other requests,
+and created a temporary fixture marker twice. No production abort was sent.
+The bkup receiver and its service-control authorization remain outstanding.
+
 Install the [firewall host block](../services/poller_fwjournald/deploy/ssh_config)
 without replacing any existing app listing block. Put the verified public
 host key for fw-01 in `/etc/rrb/fw_known_hosts`. Leave the private key at
