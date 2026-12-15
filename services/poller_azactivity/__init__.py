@@ -1,6 +1,7 @@
 """Read Azure control-plane and Blob data-plane denials into one private spool."""
 import json
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
@@ -69,7 +70,7 @@ def _blob_records(response):
     return [dict(zip(columns, row, strict=True)) for row in table["rows"]]
 
 
-def pull(output: Path, container: str, workspace: str):
+def pull(output: Path, container: str, workspace: str | None):
     parts = container.strip("/").split("/")
     if (len(parts) != 12 or parts[0].lower() != "subscriptions"
             or parts[2].lower() != "resourcegroups"
@@ -80,11 +81,16 @@ def pull(output: Path, container: str, workspace: str):
     queries = {
         "activity-log": ["monitor", "activity-log", "list", "--resource-id", container, "--offset", "1h",
                          "--status", "Failed", "--max-events", "1000", "--subscription", subscription],
-        "log-analytics": ["rest", "--method", "post", "--resource", LOG_API,
-                          "--uri", f"{LOG_API}/v1/workspaces/{UUID(workspace)}/query",
-                          "--headers", "Content-Type=application/json",
-                          "--body", json.dumps({"query": BLOB_QUERY})],
     }
+    if workspace is None:
+        print("Activity Log only. StorageBlobLogs disabled because RRB_WORKSPACE_ID is unset.",
+              file=sys.stderr)
+    else:
+        queries["log-analytics"] = [
+            "rest", "--method", "post", "--resource", LOG_API,
+            "--uri", f"{LOG_API}/v1/workspaces/{UUID(workspace)}/query",
+            "--headers", "Content-Type=application/json", "--body", json.dumps({"query": BLOB_QUERY}),
+        ]
     seen = {row["detail"] for row in read_jsonl(output)} if output.exists() else set()
     failures = []
     for source, args in queries.items():

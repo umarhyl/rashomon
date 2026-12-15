@@ -101,3 +101,19 @@ def test_partial_log_query_is_a_failed_poll(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "check_output", partial)
     with pytest.raises(RuntimeError, match="log-analytics"):
         pull(tmp_path / "azure.jsonl", CONTAINER, WORKSPACE)
+
+
+def test_activity_only_reports_missing_blob_coverage(tmp_path, monkeypatch, capsys):
+    from services.poller_azactivity import pull
+
+    def activity(args, **kwargs):
+        assert args[:4] == ["az", "monitor", "activity-log", "list"]
+        return json.dumps([ARM])
+
+    monkeypatch.setattr(subprocess, "check_output", activity)
+    output = tmp_path / "azure.jsonl"
+    pull(output, CONTAINER, None)
+    assert read_jsonl(output)[0]["source"] == "activity-log"
+    assert "StorageBlobLogs" in capsys.readouterr().err
+    with pytest.raises(ValueError):
+        pull(output, CONTAINER, "invalid")
