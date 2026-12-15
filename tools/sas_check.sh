@@ -52,6 +52,8 @@ parse_kv() {
 epoch_from_iso() {
   # expects UTC like 2026-12-14T09:00:00Z
   local ts="$1"
+  ts="${ts//%3A/:}"
+  ts="${ts//%3a/:}"
   if [ -z "$ts" ]; then echo ""; return 0; fi
   date -u -d "$ts" +%s 2>/dev/null || python3 - "$ts" <<'PY' 2>/dev/null || true
 import sys, datetime
