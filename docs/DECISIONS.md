@@ -110,3 +110,15 @@ immutability policy (non-versioning) rejected: overwrite slipped through
 (HTTP 201, no version retention) — delete-only protection is insufficient.
 Policy-set requires control-plane permission (immutabilityPolicies/write);
 data-plane identity correctly cannot lock.
+
+D-17 | 2026-12-15 | Bastion NSG allow-ssh-admin temporarily widened to
+source '*' (was per-admin /32s) — Option 4, a TIME-BOXED build-sprint
+concession because teammates' home/campus IPs churn. | EXPIRY: re-tighten
+to the per-IP list BEFORE the demo/report freeze, and in any case by
+2026-12-21. Mitigations verified at time of widening: sshd is key-only
+(passwordauthentication no, permitemptypasswords no, kbdinteractive no);
+port 22 only. Restore command (M1):
+az network nsg rule update -g rrg-peer --nsg-name nsg-peer-edge \
+  -n allow-ssh-admin --source-address-prefixes 103.94.191.170/32 103.94.191.172/32 182.8.99.40/32 114.12.16.251/32
+Reconsider Option 1 (self-serve per-person RBAC + runbook) if churn
+persists past the sprint.
