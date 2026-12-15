@@ -31,6 +31,22 @@ Keep the restricted SSH identities and known-hosts file outside home
 directories because the units use ProtectHome. The evaluator and firewall
 collector both use `/etc/rrb/ssh_config`.
 
+For the app listing, install [listing-shell](../services/evaluator/listing-shell)
+as the fixed shell and forced command for a dedicated `rrb-listing` account.
+The shell accepts only the literal request `listing` and returns NUL-delimited
+metadata. Restrict the key to mgmt-01, disable forwarding and PTY, and keep
+authorized keys root-owned. Install the [listing host block](../services/evaluator/ssh_config),
+pin app-01's verified host key, and provision the systemd `app-listing`
+credential separately from the firewall and abort keys.
+
+On 15 December 2026, a dedicated listing account was installed on app-01.
+From mgmt-01, two listing pulls as `rrb-m3` returned identical metadata for
+321 files. A request for `id` failed. This confirms listing access only.
+The mgmt abort keys and pinned host keys were provisioned separately. The
+app receiver authenticates with its dedicated key, rejects other requests,
+and created a temporary fixture marker twice. No production abort was sent.
+The bkup receiver and its service-control authorization remain outstanding.
+
 Install the [firewall host block](../services/poller_fwjournald/deploy/ssh_config)
 without replacing any existing app listing block. Put the verified public
 host key for fw-01 in `/etc/rrb/fw_known_hosts`. Leave the private key at
@@ -134,8 +150,14 @@ at render time, as specified in the PRD.
 The current evaluator emits alerts when conditions trip. It does not publish
 a continuous change-rate series. M4 should treat that panel as unavailable
 until a schema-shaped source and its producer are agreed and tested.
-Denial rows are evidence records. They do not by themselves establish that
-the corresponding alert has fired.
+In service mode the evaluator also reads the two local deny spools after
+processing the listing and any abort request. It appends `fw-drop` alerts
+for firewall denials and `blob-delete-attempt` alerts for denied blob or
+container deletions. It deduplicates using source and event reference. A
+write denial alone is not a deletion attempt, and a denied read alone does
+not establish out-of-zone credential use. Those need separate attribution.
+The evaluator refuses placeholder alert policy text. A denial record alone
+does not establish that the corresponding alert has fired.
 
 ## G2 and G3 evidence checklist
 

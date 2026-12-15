@@ -9,6 +9,7 @@ import time
 from lib.policy_render import render
 from lib.wire import append_jsonl
 from services.abort_helper import deliver
+from services.deny_alerts import publish
 from services.evaluator import Evaluator, _utc
 
 
@@ -77,6 +78,8 @@ def run(output=None):
                 # A failed alert write must not suppress containment.
                 if abort or pending.exists():
                     deliver(pending)
+            for name in ("fw.jsonl", "azure.jsonl"):
+                publish(Path(output).with_name(name), Path(output))
         offline = failed
         time.sleep(max(0, 30 - (time.monotonic() - start)))
 

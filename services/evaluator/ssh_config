@@ -1,0 +1,10 @@
+Host rrb-app-listing
+    HostName 10.11.10.5
+    User rrb-listing
+    IdentityFile ${CREDENTIALS_DIRECTORY}/app-listing
+    UserKnownHostsFile /etc/rrb/app_known_hosts
+    StrictHostKeyChecking yes
+    IdentitiesOnly yes
+    BatchMode yes
+    ForwardAgent no
+    ClearAllForwardings yes

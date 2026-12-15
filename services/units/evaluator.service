@@ -6,6 +6,7 @@ After=network-online.target
 [Service]
 Type=simple
 User=rrb-m3
+LoadCredential=app-listing:/etc/rrb/keys/app-listing
 LoadCredential=app-abort:/etc/rrb/keys/app-abort
 LoadCredential=bkup-abort:/etc/rrb/keys/bkup-abort
 WorkingDirectory=/opt/rashomon
