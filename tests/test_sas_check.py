@@ -49,6 +49,14 @@ def test_check_sas_rejects_cw():
     assert r.returncode != 0
 
 
+def test_check_sas_accepts_url_encoded_expiry():
+    sas = "sv=2024-01-01&sr=c&sp=c&se=2026-12-14T09%3A00%3a00Z&sig=FAKE"
+    r = _run(["check-sas", "--sas-env", "TEST_SAS", "--max-ttl-seconds", "3600",
+              "--now-epoch", "1797235200"], env={"TEST_SAS": sas})
+    assert r.returncode == 0, r.stderr
+    assert "FAKE" not in r.stdout + r.stderr
+
+
 def test_check_sas_rejects_rl():
     sas = "sv=2024-01-01&sr=c&sp=rl&se=2026-12-14T09:00:00Z&sig=FAKE"
     r = _run(["check-sas", "--sas-env", "TEST_SAS", "--max-ttl-seconds", "3600", "--now-epoch", "1797235200"], env={"TEST_SAS": sas})
