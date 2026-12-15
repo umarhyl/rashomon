@@ -1,0 +1,16 @@
+Host rrb-app-abort
+    HostName 10.11.10.5
+    IdentityFile ${CREDENTIALS_DIRECTORY}/app-abort
+
+Host rrb-bkup-abort
+    HostName 10.12.30.5
+    IdentityFile ${CREDENTIALS_DIRECTORY}/bkup-abort
+
+Host rrb-app-abort rrb-bkup-abort
+    User rrb-abort
+    UserKnownHostsFile /etc/rrb/abort_known_hosts
+    StrictHostKeyChecking yes
+    IdentitiesOnly yes
+    BatchMode yes
+    ForwardAgent no
+    ClearAllForwardings yes
