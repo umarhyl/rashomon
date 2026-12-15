@@ -15,6 +15,9 @@ PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
 EnvironmentFile=/etc/rrb/azactivity.env
-Environment=AZURE_CONFIG_DIR=/var/lib/rrb-m3/.azure AZURE_EXTENSION_USE_DYNAMIC_INSTALL=no
+RuntimeDirectory=rrb-azactivity
+RuntimeDirectoryMode=0700
+Environment=AZURE_CONFIG_DIR=/run/rrb-azactivity AZURE_EXTENSION_USE_DYNAMIC_INSTALL=no AZURE_CORE_COLLECT_TELEMETRY=no
+ExecStartPre=/usr/bin/az login --identity --only-show-errors -o none
 ExecStart=/usr/bin/python3 -m services.poller_azactivity /var/lib/rrb-m3/azure.jsonl
 TimeoutStartSec=45s

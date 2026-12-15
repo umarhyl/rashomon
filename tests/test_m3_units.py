@@ -21,6 +21,13 @@ def test_firewall_uses_unit_credential_and_pinned_host():
     assert "UserKnownHostsFile /etc/rrb/fw_known_hosts" in config
 
 
+def test_azure_uses_private_runtime_identity_context():
+    service = load("poller-azactivity.service")["Service"]
+    assert service["RuntimeDirectory"] == "rrb-azactivity"
+    assert "AZURE_CONFIG_DIR=/run/rrb-azactivity" in service["Environment"]
+    assert service["ExecStartPre"] == "/usr/bin/az login --identity --only-show-errors -o none"
+
+
 @pytest.mark.parametrize("name,module,filename", [
     ("evaluator", "evaluator.pull", "alerts.jsonl"),
     ("poller-fwjournald", "poller_fwjournald", "fw.jsonl"),
