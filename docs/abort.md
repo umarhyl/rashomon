@@ -29,8 +29,15 @@ M3 owns `tests/test_abort_helper.py`. M2 owns `tests/test_abort_gate.py` on
 
 ## Handoff before G3
 
-1. M2 and M3 must provision the restricted `rrb-abort` receivers on app-01
-   and bkup-01. Each accepts only the literal SSH request `abort` via the
+On 15 December 2026 the app-01 receiver was provisioned with a separate
+restricted account and root-owned forced command. Its key authenticated,
+an unrelated command was rejected, and a temporary marker was created and
+reused in a local fixture. The production marker remained absent. The two
+private keys and verified host keys were also staged on mgmt-01. The bkup-01
+receiver is not provisioned and no end-to-end abort has been attempted.
+
+1. M2 and M3 must provision the restricted `rrb-abort` receiver on bkup-01
+   and verify the existing app-01 receiver. Each accepts only the literal SSH request `abort` via the
    fixed [receiver](../services/abort_helper/receive.py). Use separate
    identities from listing and backup pulls, with no interactive shell,
    forwarding or PTY. Pre-provision a protected `/srv/agent` on each host.
