@@ -1,0 +1,22 @@
+[Unit]
+Description=Rashomon evaluator on mgmt-01
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=rrb-m3
+WorkingDirectory=/opt/rashomon
+StateDirectory=rrb-m3
+StateDirectoryMode=0750
+UMask=0027
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ExecStart=/usr/bin/python3 -m services.evaluator.pull /var/lib/rrb-m3/alerts.jsonl
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

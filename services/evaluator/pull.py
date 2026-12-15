@@ -2,9 +2,11 @@
 import json
 import re
 import subprocess
+import sys
 import time
 
 from lib.policy_render import render
+from lib.wire import append_jsonl
 from services.evaluator import Evaluator, _utc
 
 
@@ -43,7 +45,12 @@ def poll(ev: Evaluator):
     return ev.observe(listing, time.time())
 
 
-if __name__ == "__main__":
+def run(output=None):
+    if output is not None:
+        for ref, kind in (("P-5a", "mass-change"), ("P-5c", "sensor-offline")):
+            body = render(ref, kind).strip()
+            if not body or body.startswith("PENDING"):
+                raise RuntimeError(f"Unfinished alert policy for {kind}")
     evaluator = Evaluator("app-01", "/srv/pubfiles")
     offline = False
     while True:
@@ -51,6 +58,13 @@ if __name__ == "__main__":
         alert = poll(evaluator)
         failed = alert is not None and alert["type"] == "sensor-offline"
         if alert and not (failed and offline):
-            print(json.dumps(alert), flush=True)
+            if output is None:
+                print(json.dumps(alert), flush=True)
+            else:
+                append_jsonl(output, alert)
         offline = failed
         time.sleep(max(0, 30 - (time.monotonic() - start)))
+
+
+if __name__ == "__main__":
+    run(*sys.argv[1:])
