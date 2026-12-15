@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "deny/1",
+  "type": "object",
+  "required": ["schema", "source", "ts", "card", "src", "dst", "action", "result", "detail"],
+  "properties": {
+    "schema": {"const": "deny/1"},
+    "source": {"enum": ["fw", "activity-log"]},
+    "ts": {"type": "string", "format": "date-time"},
+    "card": {"enum": ["S2", "S4"]},
+    "src": {"type": "string"},
+    "dst": {"type": "string"},
+    "action": {"type": "string"},
+    "result": {"const": "DENIED"},
+    "detail": {"type": "string"}
+  },
+  "additionalProperties": false
+}
