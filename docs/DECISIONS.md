@@ -60,3 +60,13 @@ D-10 | 2026-12-10 | Team is 6 members; M6 = Ansible orchestration + ops.
 | Ansible is agentless SSH-only from mgmt-01 (P-1-clean); used for
 bootstrap/reset/rebuild/stop-all, NEVER live demo acts; raw runbook
 fallback in docs/runbook.md.
+
+D-18 | 2026-12-15 | WORM copy step authenticates from bkup-01 via its
+MANAGED IDENTITY (Storage Blob Data Contributor scoped to strrbhub) as the
+primary path; create-only SAS (sp=c) retained for the sas_check gate test
+and as the alternate. Storage firewall: cross-sub VNet rules for BOTH peer
+snet-mgmt and snet-backup (service endpoints on both). Verified from
+bkup-01 itself (IMDS token -> container list -> HTTP 200). | Rejected:
+SAS-in-config as sole mechanism (a secret file to manage when the VM
+already has a perfectly scoped identity); routing copy through mgmt (breaks
+the backup-zone self-sufficiency story). Merges with main's D-11..D-17.
