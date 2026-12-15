@@ -1,5 +1,6 @@
 """Run on mgmt-01 with a dedicated, forced-command SSH listing account."""
 import json
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -7,6 +8,7 @@ import time
 
 from lib.policy_render import render
 from lib.wire import append_jsonl
+from services.abort_helper import deliver
 from services.evaluator import Evaluator, _utc
 
 
@@ -46,7 +48,9 @@ def poll(ev: Evaluator):
 
 
 def run(output=None):
+    pending = None
     if output is not None:
+        pending = Path(output).with_name("abort.pending")
         for ref, kind in (("P-5a", "mass-change"), ("P-5c", "sensor-offline")):
             body = render(ref, kind).strip()
             if not body or body.startswith("PENDING"):
@@ -57,11 +61,22 @@ def run(output=None):
         start = time.monotonic()
         alert = poll(evaluator)
         failed = alert is not None and alert["type"] == "sensor-offline"
-        if alert and not (failed and offline):
-            if output is None:
+        if failed and offline:
+            alert = None
+        if pending is None:
+            if alert:
                 print(json.dumps(alert), flush=True)
-            else:
-                append_jsonl(output, alert)
+        else:
+            abort = alert and alert.get("action") == "abort+quarantine"
+            try:
+                if abort:
+                    pending.touch()
+                if alert:
+                    append_jsonl(output, alert)
+            finally:
+                # A failed alert write must not suppress containment.
+                if abort or pending.exists():
+                    deliver(pending)
         offline = failed
         time.sleep(max(0, 30 - (time.monotonic() - start)))
 
