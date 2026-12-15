@@ -137,6 +137,19 @@ Requirements use the product's internal IDs; policy mappings cite
 | F-12 | Verification SHALL compare every restored file against the pre-incident baseline (anchored off-machine) and report exact match counts | P-6 |
 
 ### 6.4 Console
+
+**Dashboard stack (M4, [issue #5](https://github.com/umarhyl/rashomon/issues/5)).**
+React replaces Jinja for the four dashboard panels in the original
+software-layer plan. Flask serves the compiled React assets and a read-only
+JSON API through Gunicorn over TLS on `mgmt-01:8443`. The UI and API share
+the same MFA-protected origin. Node.js is needed only at build time.
+
+React refreshes the panels every five seconds. Flask reads schema-validated
+records from `/var/lib/rrb/` and uses `lib/policy_render.py` to supply the
+verbatim policy clause. React compares it with the recorded alert text at
+render time to display `MATCH`. Only `dash/puller.py` retrieves data from
+other hosts. The browser never receives backup credentials.
+
 | ID | Requirement | Policy |
 |---|---|---|
 | F-13 | The console SHALL display: snapshot generations + freshness, live change-rate vs threshold, the alert feed, denied-action log, and restore progress | P-5b, P-7 |
@@ -204,6 +217,6 @@ The product ships when, on demo day:
 
 ---
 
-*Sources: master plan (`Ransomware-Ready-Backup-Plan.docx`) and software-layer
-plan (`RRB-Software-Layer-Plan.docx`), both in `docs/`; architecture decision
-log in `docs/DECISIONS.md`. Disagreements resolve to those documents.*
+*Sources include the master plan (`Ransomware-Ready-Backup-Plan.docx`), the
+software-layer plan (`RRB-Software-Layer-Plan.docx`) and `docs/DECISIONS.md`.
+These documents govern conflicts except for the React frontend change in §6.4.*

@@ -1,0 +1,23 @@
+[Unit]
+Description=Rashomon poller-azactivity on mgmt-01
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=rrb-m3
+WorkingDirectory=/opt/rashomon
+StateDirectory=rrb-m3
+StateDirectoryMode=0750
+UMask=0027
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+EnvironmentFile=/etc/rrb/azactivity.env
+RuntimeDirectory=rrb-azactivity
+RuntimeDirectoryMode=0700
+Environment=AZURE_CONFIG_DIR=/run/rrb-azactivity AZURE_EXTENSION_USE_DYNAMIC_INSTALL=no AZURE_CORE_COLLECT_TELEMETRY=no
+ExecStartPre=/usr/bin/az login --identity --only-show-errors -o none
+ExecStart=/usr/bin/python3 -m services.poller_azactivity /var/lib/rrb-m3/azure.jsonl
+TimeoutStartSec=45s

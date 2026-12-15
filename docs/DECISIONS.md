@@ -61,6 +61,68 @@ D-10 | 2026-12-10 | Team is 6 members; M6 = Ansible orchestration + ops.
 bootstrap/reset/rebuild/stop-all, NEVER live demo acts; raw runbook
 fallback in docs/runbook.md.
 
+D-11 | 2026-12-13 | VM hosting split across member subscriptions, joined by
+cross-tenant VNet peering (hub-spoke NVA pattern, fw-01 remains the transit
+point). | Rejected: quota increase (auto-rejected twice on student subs);
+B1 downsizing (no B1 capacity in-region); deleting AquaTraceBridge (kept for
+another project — instead MIGRATED to koreacentral, freeing 2 IC cores).
+Your account hosts fw/app/db at 6/6; teammates host bkup/mgmt/restore-VM.
+
+D-12 | 2026-12-13 | The fw-01 SUBNET NSG (nsg-edge) must carry an explicit
+allow-transit rule (10.11.0.0/16 → 10.11.0.0/16, any port) or ALL forwarded
+traffic is black-holed at the Azure fabric before nftables ever sees it.
+Diagnosed via: app→db:5432 timeout + tcpdump on fw showing 0 packets +
+nft deny counters at 0. Transit NVA pattern requires BOTH fabric-level
+NIC ip-forwarding AND guest sysctl net.ipv4.ip_forward=1 (fw-bootstrap.sh
+now sets both). | Rejected alternative: relying on NSG default rules.
+nftables stays the sole policy layer; NSGs are transport gates only.
+
+D-13 | 2026-12-13 | Ruleset gap fixed: added app→db:5432 allow (app = DMZ
+analog, db = data zone per course zone model). The frozen plan ruleset had
+no prod→prod path — the app could never reach its database. All other
+plan rules unchanged.
+
+D-14 | 2026-12-13 | Peer subscription is driven by the M1 account via
+same-tenant RBAC (friend granted M1's user Contributor on their
+subscription). | Rejected: service principal (student accounts cannot
+register applications in the ITS tenant — "insufficient privileges");
+Lighthouse (heavier than needed). Friend's contribution: one role
+assignment + one az login; zero setup commands. Subscription IDs:
+hub e47e2951 (fw/app/db at 6/6 cores), peer 39677d40 (bkup/mgmt at 4/6,
+2 reserved for the per-drill restore VM).
+
+D-15 | 2026-12-13 | WORM storage account lives on the hub subscription
+(strrbhub), not a third account. | Rejected: hosting on a separate
+subscription (isolation vs subscription-level compromise is outside the
+attack cards — host compromise is what matters and the storage firewall
+already denies prod). Network rules are cross-subscription either way
+because mgmt-01 (the blob client) lives in the peer VNet.
+
+D-16 | 2026-12-13 | Locked copy = container "worm-backups" with
+version-level immutability (enabled at container creation, 30-day period).
+Semantics validated on scratch containers (E-04): overwrite creates a new
+version (old retained), delete removes only the current marker (version
+data retained until expiry). Therefore RESTORE MUST SELECT BY VERSION ID,
+never the "latest" pointer — the pointer is attacker-mutable. Policy state
+is Unlocked until the witnessed lock ceremony before first real upload
+(locks are irreversible; scratch validated first per plan). Container-level
+immutability policy (non-versioning) rejected: overwrite slipped through
+(HTTP 201, no version retention) — delete-only protection is insufficient.
+Policy-set requires control-plane permission (immutabilityPolicies/write);
+data-plane identity correctly cannot lock.
+
+D-17 | 2026-12-15 | Bastion NSG allow-ssh-admin temporarily widened to
+source '*' (was per-admin /32s) — Option 4, a TIME-BOXED build-sprint
+concession because teammates' home/campus IPs churn. | EXPIRY: re-tighten
+to the per-IP list BEFORE the demo/report freeze, and in any case by
+2026-12-21. Mitigations verified at time of widening: sshd is key-only
+(passwordauthentication no, permitemptypasswords no, kbdinteractive no);
+port 22 only. Restore command (M1):
+az network nsg rule update -g rrg-peer --nsg-name nsg-peer-edge \
+  -n allow-ssh-admin --source-address-prefixes 103.94.191.170/32 103.94.191.172/32 182.8.99.40/32 114.12.16.251/32
+Reconsider Option 1 (self-serve per-person RBAC + runbook) if churn
+persists past the sprint.
+
 D-18 | 2026-12-15 | WORM copy step authenticates from bkup-01 via its
 MANAGED IDENTITY (Storage Blob Data Contributor scoped to strrbhub) as the
 primary path; create-only SAS (sp=c) retained for the sas_check gate test
