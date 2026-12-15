@@ -37,21 +37,25 @@ host key for fw-01 in `/etc/rrb/fw_known_hosts`. Leave the private key at
 `/etc/rrb/keys/fwjournal` readable only by root. Systemd passes it to the
 firewall unit through LoadCredential. Use the unit for manual pulls too.
 
-The Azure service reads `/etc/rrb/azactivity.env` with two non-secret settings.
+The Azure service reads `/etc/rrb/azactivity.env`. Set the container ID and
+one Blob log source. The M1 deployment uses the diagnostic storage account.
 
 | Variable | Value |
 | --- | --- |
 | RRB_CONTAINER_ID | Full ARM resource ID ending in `/storageAccounts/strrbhub/blobServices/default/containers/worm-backups` |
-| RRB_WORKSPACE_ID | Log Analytics workspace ID (GUID). Omit for Activity Log only. |
+| RRB_DIAGNOSTIC_ACCOUNT | `strrbdiag` for the `bloblogs` diagnostic setting on strrbhub |
+| RRB_WORKSPACE_ID | Alternative Log Analytics workspace ID (GUID) for StorageBlobLogs |
 
-M1 must confirm that Blob diagnostics for reads, writes and deletes reach
-`StorageBlobLogs` in that workspace. Provision the service identity with read
-access to the relevant Activity Log and workspace logs. Without the workspace
-the collector logs a warning and only checks management operations. This
-leaves Blob data operations unverified. The unit signs in with the VM managed
+Grant the VM identity read access to Activity Log and list/read access to
+the log destination. Storage reads use `--auth-mode login`. The collector
+lists the StorageDelete, StorageWrite and StorageRead log containers and
+reads [hourly Azure resource logs](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/resource-logs)
+for the current and previous two UTC hours to catch late arrivals. It warns
+for missing categories and fails the poll if all three are absent.
+With both Blob settings omitted it warns and only checks management operations.
+The unit signs in with the VM managed
 identity per run and systemd removes the private CLI context from
-`/run/rrb-azactivity` on exit. The collector uses `az monitor activity-log list` and
-[az rest](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/api/request-format).
+`/run/rrb-azactivity` on exit.
 
 ## Manual checks
 
@@ -78,6 +82,12 @@ The firewall collector runs once and deduplicates by journal cursor in its
 own spool. M4's puller owns the dashboard files. For G2 verify a fresh
 real drop and check that repeating the pull adds no duplicate row.
 
+Before enabling the Azure timer, check `journalctl -u poller-azactivity.service`
+for missing categories. Confirm a known WORM denial by request ID in
+`/var/lib/rrb-m3/azure.jsonl` and repeat the pull. The same ID should occur
+once with card S2 and the expected destination. An empty spool or a successful
+Activity Log query alone does not verify Blob delivery.
+
 ## Activation after the checks pass
 
 Install the five unit files under `/etc/systemd/system/`. Start only the
@@ -95,8 +105,60 @@ systemctl status evaluator.service poller-fwjournald.timer poller-azactivity.tim
 Systemd creates `/var/lib/rrb-m3/` for the private spools. For manual checks
 before activation, prepare that directory with owner `rrb-m3` and mode 0750.
 The evaluator writes `alerts.jsonl` and refuses draft placeholder text.
-The two timers request runs every 30 seconds. The Azure poller queries the
-last hour, deduplicates overlapping results, and reports a failed run if
+The two timers request runs every 30 seconds. The Azure poller queries one hour
+of Activity Log, deduplicates overlapping results, and reports a failed run if
 either source fails. Check service logs as well as timer state. For G2
 verify a real denial from each source and measure end-to-end latency.
 The dashboard puller still needs to ingest the separate spools.
+
+## M3 to M4 dashboard handoff
+
+All three source files below are local to mgmt-01. They are private M3
+spools, not dashboard files. M4 owns the puller and its destination tree.
+
+| M3 source | Record | Dashboard destination |
+| --- | --- | --- |
+| `/var/lib/rrb-m3/alerts.jsonl` | [alert/1](../schemas/alert_record.json) | `/var/lib/rrb/alerts/alerts.jsonl` |
+| `/var/lib/rrb-m3/fw.jsonl` | [deny/1](../schemas/deny.json), `source=fw` | `/var/lib/rrb/deny/deny.jsonl` |
+| `/var/lib/rrb-m3/azure.jsonl` | deny/1, `source=activity-log` or `storage-blob` | `/var/lib/rrb/deny/deny.jsonl` |
+
+The files are append-only JSONL. They may not exist until their producer
+emits its first event. Readers skip incomplete trailing lines. The puller
+must validate records against their schemas, combine the two deny sources,
+avoid duplicates across repeated reads and remain the single writer of each
+destination. Arrange narrowly scoped read access for the puller without
+exposing service credentials. Flask reads only the destination tree. Alert
+text comes from the policy renderer and is compared with the recorded text
+at render time, as specified in the PRD.
+
+The current evaluator emits alerts when conditions trip. It does not publish
+a continuous change-rate series. M4 should treat that panel as unavailable
+until a schema-shaped source and its producer are agreed and tested.
+Denial rows are evidence records. They do not by themselves establish that
+the corresponding alert has fired.
+
+## G2 and G3 evidence checklist
+
+The following observations were made on 15 December 2026. Recheck state before
+the drill and record timestamps and commit or deployment revisions with the
+evidence.
+
+- [x] Firewall collector returned 33 unique rows across repeated pulls on
+  mgmt-01. This does not replace a fresh G2 drop and latency measurement.
+- [x] Local evaluator fixtures produced a mass-change alert. The 42 M3 tests
+  passed after syncing the branch with main.
+- [x] In simulated M2 wrapper tests, an abort before the first batch started
+  none, and an abort after the app batch prevented the DB batch from starting.
+  SSH, systemd and restic were mocked.
+- [ ] G2: M2 and M3 verify the dedicated read-only listing account and host
+  key, select 250 disposable files and agree on a test window. Verify a full
+  baseline, then measure alert delivery within 120 seconds of the threshold.
+- [ ] G2: verify a fresh firewall drop and a genuine Blob denial separately,
+  including the source event time, row, alert and end-to-end latency. The
+  Blob diagnostic stream was not yet visible in the last M3 check.
+- [ ] G3: agree on restricted abort receivers and service mask handling with
+  M2 using the [abort handoff](abort.md#handoff-before-g3). Record snapshot
+  counts before and after the coordinated drill, the service state and at
+  least two clean generations. Do not treat a local simulation as proof.
+- [ ] M4: confirm puller access and verify the published alert and deny records
+  render under the dashboard account without access to M3 credentials.
