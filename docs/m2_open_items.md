@@ -84,3 +84,31 @@ I worked autonomously with no ability to ask follow-up questions.
 - M2 (pipeline owner): items 1,4,5,10,12.
 - M3 (abort/evaluator): items 4,5.
 - M4/M5 (dashboard/schema/evidence): items 6,13,16,17.
+
+## Live D2 findings (2026-12-15, bkup-01/app-01/db-01)
+
+Recorded after the hosts were brought up; no secrets included.
+
+1. **snapshots-cache needed `--no-lock`.** The cache unit mounts
+   `/srv/restic` read-only (`ProtectSystem=strict` + `ReadOnlyPaths`), so
+   `restic snapshots` failed creating a lock. Producer now passes
+   `--no-lock`; test added in `tests/test_snapshots_schema.py`. Cache
+   publishes 3 generations for both repos.
+2. **Persistent pull mounts.** Manual `mounts mount` calls did not survive
+   the SSH session, so `rrb-pull@.service` was added (instance env files
+   `/etc/rrb/pull/<vm>.env`, no IPs in the unit). `restic-backup.service`
+   Wants/After both instances. Instances enabled at boot.
+3. **bkup-01 actual address is 10.12.30.5**, while this repo still shows
+   10.11.30.5 in runtime_manifest/docs. Not changed here: needs M1/M2
+   confirmation to avoid contradicting the DOCX topology.
+4. **restore VM unreachable from the bastion** (`No route to host`), which
+   matches the manifest ("deallocated between drills"). Restic/azcopy pin
+   on restore VM therefore still unverified.
+5. **No Azure login on mgmt-01** (`az account show` asks for `az login`),
+   so scratch-container WORM validation (D2 step 1) and the SAS dry-run
+   are still blocked on operator credentials.
+6. Live abort gate verified: flag present => wrapper exits 3 preflight and
+   the unit is skipped by `ConditionPathExists`; flag removed afterwards.
+7. `prod->bkup` TCP 22/443 from app-01 and db-01 times out (P-1 evidence);
+   both prod hosts listen on 22 only (plus loopback resolver stubs).
+

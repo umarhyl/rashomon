@@ -77,7 +77,7 @@ def build_snapshot_cache(
     error: Optional[str] = None
     snaps_out: List[Dict[str, Any]] = []
     try:
-        cmd = [restic_bin, "-r", repo, "--password-file", password_file, "snapshots", "--json"]
+        cmd = [restic_bin, "-r", repo, "--password-file", password_file, "snapshots", "--json", "--no-lock"]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if proc.returncode != 0:
             tail = (proc.stdout or proc.stderr or "").strip().splitlines()[-1] if (proc.stdout or proc.stderr) else ""

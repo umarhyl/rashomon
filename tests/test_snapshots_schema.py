@@ -118,3 +118,44 @@ def test_producer_writes_snap1_from_fake_restic():
         assert obj["vm"] == "app-01"
         assert len(obj["snapshots"]) == 2
         assert obj["snapshots"][0]["id"] == "aaaa1111"
+
+
+def test_producer_uses_no_lock_so_readonly_repo_works():
+    """Cache publisher must never require write access to the repo.
+
+    restic takes a lock for `snapshots` by default; on bkup-01 the unit mounts
+    /srv/restic read-only (ProtectSystem=strict + ReadOnlyPaths), so the
+    producer must pass --no-lock (M2, P-5c read-only cache).
+    """
+    from services.restic_wrapper.snapshots_cache import build_snapshot_cache
+
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        args_file = td / "args.txt"
+        fake = td / "restic"
+        fake.write_text(
+            "#!/bin/sh\n"
+            f'printf "%s\\n" "$@" > {args_file}\n'
+            "cat <<'JSON'\n"
+            '[{"id":"aaaa1111","time":"2026-12-14T00:00:00Z","tags":["scheduled"]},'
+            ' {"id":"bbbb2222","time":"2026-12-14T01:00:00Z","tags":["scheduled"]}]\n'
+            "JSON\n"
+        )
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+
+        repo = td / "repo"
+        repo.mkdir()
+        pwd = td / "pwd"
+        pwd.write_text("fake-password\n")
+        out = td / "snap-app-01.json"
+
+        rc = build_snapshot_cache(
+            restic_bin=str(fake),
+            repo=str(repo),
+            password_file=str(pwd),
+            vm="app-01",
+            out_path=str(out),
+        )
+        assert rc == 0
+        args = args_file.read_text().splitlines()
+        assert "--no-lock" in args

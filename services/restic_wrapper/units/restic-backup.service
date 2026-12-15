@@ -4,8 +4,8 @@
 # for LoadCredential alternative). Hardening limits blast radius.
 [Unit]
 Description=RRB abort-gated restic backup (pull from read-only mounts)
-Wants=network-online.target
-After=network-online.target
+Wants=network-online.target rrb-pull@app-01.service rrb-pull@db-01.service
+After=network-online.target rrb-pull@app-01.service rrb-pull@db-01.service
 ConditionPathExists=!/srv/agent/ABORT
 
 [Service]
