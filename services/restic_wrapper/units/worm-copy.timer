@@ -1,0 +1,12 @@
+# /etc/systemd/system/worm-copy.timer
+[Unit]
+Description=RRB WORM copy timer
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=300
+Unit=worm-copy.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,4 @@
+# /srv/sftp/.ssh/authorized_keys entry for sftp-pull (M2, P-3)
+# Template only. Replace <BKUP01_IP> and <ED25519_PUBKEY> during deployment.
+# The private key must exist ONLY on bkup-01 and must never be committed.
+restrict,from="<BKUP01_IP>",command="internal-sftp -R" <ED25519_PUBKEY> sftp-pull@bkup-01

@@ -122,3 +122,13 @@ az network nsg rule update -g rrg-peer --nsg-name nsg-peer-edge \
   -n allow-ssh-admin --source-address-prefixes 103.94.191.170/32 103.94.191.172/32 182.8.99.40/32 114.12.16.251/32
 Reconsider Option 1 (self-serve per-person RBAC + runbook) if churn
 persists past the sprint.
+
+D-18 | 2026-12-15 | WORM copy step authenticates from bkup-01 via its
+MANAGED IDENTITY (Storage Blob Data Contributor scoped to strrbhub) as the
+primary path; create-only SAS (sp=c) retained for the sas_check gate test
+and as the alternate. Storage firewall: cross-sub VNet rules for BOTH peer
+snet-mgmt and snet-backup (service endpoints on both). Verified from
+bkup-01 itself (IMDS token -> container list -> HTTP 200). | Rejected:
+SAS-in-config as sole mechanism (a secret file to manage when the VM
+already has a perfectly scoped identity); routing copy through mgmt (breaks
+the backup-zone self-sufficiency story). Merges with main's D-11..D-17.
