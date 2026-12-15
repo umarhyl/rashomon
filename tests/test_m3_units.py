@@ -5,7 +5,8 @@ import pytest
 
 
 def load(name):
-    unit = ConfigParser(interpolation=None)
+    # systemd allows one LoadCredential entry per identity.
+    unit = ConfigParser(interpolation=None, strict=False)
     unit.read(Path("services/units") / name)
     return unit
 
@@ -26,6 +27,17 @@ def test_azure_uses_private_runtime_identity_context():
     assert service["RuntimeDirectory"] == "rrb-azactivity"
     assert "AZURE_CONFIG_DIR=/run/rrb-azactivity" in service["Environment"]
     assert service["ExecStartPre"] == "/usr/bin/az login --identity --only-show-errors -o none"
+
+
+def test_evaluator_uses_separate_abort_credentials():
+    unit = Path("services/units/evaluator.service").read_text()
+    config = Path("services/abort_helper/ssh_config").read_text()
+    for host in ("app", "bkup"):
+        assert f"LoadCredential={host}-abort:/etc/rrb/keys/{host}-abort" in unit
+        assert f"Host rrb-{host}-abort" in config
+        assert f"IdentityFile ${{CREDENTIALS_DIRECTORY}}/{host}-abort" in config
+    assert "StrictHostKeyChecking yes" in config
+    assert "UserKnownHostsFile /etc/rrb/abort_known_hosts" in config
 
 
 @pytest.mark.parametrize("name,module,filename", [
