@@ -5,7 +5,7 @@ fw-01. Do not use a personal or bootstrap account for the scheduled pulls.
 
 ## Read-only inputs
 
-The two alias names below are proposed local names in /etc/rrb/ssh_config
+The two alias names below belong in `/etc/rrb/ssh_config`
 on mgmt-01. Each needs a restricted user, dedicated identity and verified
 host key. The remote owner must enforce a fixed command with no shell,
 forwarding or PTY. Both exporters must return nonzero on failure.
@@ -31,37 +31,44 @@ Keep the restricted SSH identities and known-hosts file outside home
 directories because the units use ProtectHome. The evaluator and firewall
 collector both use `/etc/rrb/ssh_config`.
 
+Install the [firewall host block](../services/poller_fwjournald/deploy/ssh_config)
+without replacing any existing app listing block. Put the verified public
+host key for fw-01 in `/etc/rrb/fw_known_hosts`. Leave the private key at
+`/etc/rrb/keys/fwjournal` readable only by root. Systemd passes it to the
+firewall unit through LoadCredential. Use the unit for manual pulls too.
+
 The Azure service reads `/etc/rrb/azactivity.env` with two non-secret settings.
 
 | Variable | Value |
 | --- | --- |
 | RRB_CONTAINER_ID | Full ARM resource ID ending in `/storageAccounts/strrbhub/blobServices/default/containers/worm-backups` |
-| RRB_WORKSPACE_ID | Log Analytics workspace ID (GUID) |
+| RRB_WORKSPACE_ID | Log Analytics workspace ID (GUID). Omit for Activity Log only. |
 
 M1 must confirm that Blob diagnostics for reads, writes and deletes reach
 `StorageBlobLogs` in that workspace. Provision the service identity with read
-access to the relevant Activity Log and workspace logs. Its Azure CLI context
-uses `AZURE_CONFIG_DIR=/var/lib/rrb-m3/.azure`. Keep this directory private
-to the service user. No SAS, personal CLI context or interactive sign-in
-belongs in a unit. The collector uses `az monitor activity-log list` and
+access to the relevant Activity Log and workspace logs. Without the workspace
+the collector logs a warning and only checks management operations. This
+leaves Blob data operations unverified. The unit signs in with the VM managed
+identity per run and systemd removes the private CLI context from
+`/run/rrb-azactivity` on exit. The collector uses `az monitor activity-log list` and
 [az rest](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/api/request-format).
 
 ## Manual checks
 
-After the final M5 policy is available, run from the repo root on mgmt-01
-with the service identity and a private writable spool directory.
+Use the frozen policy files and `tools/policy_sync.py` from the same M5
+revision. The 15 Dec deployment used M5 commit `f033d50`. Run from the
+project root on mgmt-01 after installing the units and before enabling timers.
 
 ```sh
-python3 -m tools.policy_sync --check
+sudo -u rrb-m3 python3 -B -m tools.policy_sync --check
 systemd-analyze verify services/units/*.service services/units/*.timer
-python3 -m services.evaluator.pull
-python3 -m services.poller_fwjournald /var/lib/rrb-m3/fw.jsonl
-# Export the two settings above and use the service CLI context first.
-python3 -m services.poller_azactivity /var/lib/rrb-m3/azure.jsonl
+sudo systemctl start poller-fwjournald.service
+sudo systemctl start poller-azactivity.service
+systemctl show -p Result -p ExecMainStatus poller-fwjournald.service poller-azactivity.service
 ```
 
-Without an output argument the evaluator runs in the foreground and prints
-alert/1 JSON lines. Stop it before the remaining checks. The first successful
+Verify the dedicated `rrb-app-listing` account before starting the evaluator.
+The first successful
 listing establishes a baseline. A failed pull emits sensor-offline once per
 outage. The action field requests containment. A separate abort helper
 must execute and verify it. Do not count a fixture run as live evidence.
