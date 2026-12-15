@@ -134,8 +134,14 @@ at render time, as specified in the PRD.
 The current evaluator emits alerts when conditions trip. It does not publish
 a continuous change-rate series. M4 should treat that panel as unavailable
 until a schema-shaped source and its producer are agreed and tested.
-Denial rows are evidence records. They do not by themselves establish that
-the corresponding alert has fired.
+In service mode the evaluator also reads the two local deny spools after
+processing the listing and any abort request. It appends `fw-drop` alerts
+for firewall denials and `blob-delete-attempt` alerts for denied blob or
+container deletions. It deduplicates using source and event reference. A
+write denial alone is not a deletion attempt, and a denied read alone does
+not establish out-of-zone credential use. Those need separate attribution.
+The evaluator refuses placeholder alert policy text. A denial record alone
+does not establish that the corresponding alert has fired.
 
 ## G2 and G3 evidence checklist
 
