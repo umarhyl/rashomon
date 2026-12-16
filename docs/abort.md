@@ -86,7 +86,9 @@ created `/srv/agent/ABORT` on both `app-01` and `bkup-01`, masked
 wrapper pre-flight exit code `3`, and kept both `prod-01` and `db-01` at 26
 snapshots. The test markers, runtime mask, and temporary script were removed
 and `/srv/pubfiles` was restored; `restic-backup.timer` remained active.
-A live mid-run abort during an active restic write remains outstanding.
+A live between-batches abort drill at `07:02:21Z` also verified that dropping
+`/srv/agent/ABORT` after batch 1 (`prod-01`) aborted batch 2 (`db-01`) with
+`phase=between_batches`, exit code `3`, and `db-01` unchanged at 27 snapshots.
 
 During the coordinated drill verify exit code 3 before any repo writes,
 then between batches with no snapshot added to the next repo. Separately
