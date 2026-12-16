@@ -283,6 +283,7 @@
       loop: "{{ rrb_blob_versions }}"
       loop_control:
         index_var: blob_index
+      changed_when: true
       when:
         - (rrb_existing_repo_files.matched | default(0)) == 0
         - not ansible_check_mode
@@ -341,6 +342,7 @@
           - "{{ rrb_restic_snapshot_prod }}"
           - --target
           - "{{ rrb_restore_root }}/app-01"
+      changed_when: true
       when:
         - not ansible_check_mode
         - (rrb_app_restore_files.matched | default(0)) == 0
@@ -357,6 +359,7 @@
           - "{{ rrb_restic_snapshot_db }}"
           - --target
           - "{{ rrb_restore_root }}/db-01"
+      changed_when: true
       when:
         - not ansible_check_mode
         - (rrb_db_restore_files.matched | default(0)) == 0

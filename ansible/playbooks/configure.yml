@@ -251,6 +251,7 @@
           - --bind
           - "{{ rrb_sftp_source_dir }}"
           - "{{ rrb_sftp_mount_path }}"
+      changed_when: true
       when:
         - not ansible_check_mode
         - rrb_sftp_mount_status.rc != 0
