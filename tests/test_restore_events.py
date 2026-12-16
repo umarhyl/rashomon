@@ -20,9 +20,9 @@ SCHEMA = json.loads((ROOT / "schemas" / "restore_events.json").read_text(encodin
 EMITTER = ROOT / "restore" / "events_emitter.sh"
 RESTORE = ROOT / "restore" / "restore.sh"
 STEPS = [
+    "azcopy-download",
     "verify-generations",
     "select",
-    "azcopy-download",
     "restic-restore",
     "verify",
     "report",
@@ -120,7 +120,7 @@ def test_restore_script_invariants():
     text = RESTORE.read_text(encoding="utf-8")
     assert "873" not in text
     assert "RRB_READ_SAS" in text and "sp=rl" in text
-    assert "RRB_BLOB_VERSION_ID" in text and "versionid" in text.lower()
+    assert "RRB_RESTORE_CUTOFF" in text and "blobs.py" in text
     assert "sha256" in text.lower()
     assert "events_emitter.sh" in text
     positions = [text.index(f'"${{EMITTER[@]}}" {step} ') for step in STEPS]
@@ -136,3 +136,39 @@ def test_restore_script_refuses_missing_credentials():
         capture_output=True, text=True, timeout=20,
     )
     assert result.returncode != 0
+
+
+@pytest.mark.parametrize('sas', [
+    '?sp=rlx&sr=c&se=2099-01-01T00%3A00%3A00Z',
+    '?sp=rl&sr=c&se=2000-01-01T00%3A00%3A00Z',
+    '?sp=rl&sp=rwd&sr=c&se=2099-01-01T00%3A00%3A00Z',
+    '?sp=rl&sr=b&se=2099-01-01T00%3A00%3A00Z',
+])
+def test_restore_rejects_invalid_sas_before_start(tmp_path, sas):
+    events = tmp_path / 'events.jsonl'
+    events.write_text('old event\n')
+    env = {**os.environ, 'RRB_READ_SAS': sas, 'RRB_RESTORE_CUTOFF': 'invalid', 'RRB_WORM_PREFIX': 'prod-01',
+           'RRB_SNAPSHOT_ID': 'snapshot', 'RRB_RESTORE_TARGET': '/tmp/restore',
+           'RRB_BASELINE_MANIFEST': '/tmp/baseline', 'RRB_RESTIC_PASSWORD_FILE': '/tmp/password',
+           'RRB_WORM_ACCOUNT': 'account', 'RRB_WORM_CONTAINER': 'container',
+           'RRB_EVENTS_FILE': str(events), 'RRB_AZ_BIN': '/bin/false'}
+    result = subprocess.run([_bash(), str(RESTORE)], env=env, capture_output=True, text=True)
+    assert result.returncode == 2
+    assert events.read_text() == 'old event\n'
+
+
+@pytest.mark.parametrize('sas', ['?sp=rl&sr=c&se=2099-01-01T00%3A00%3A00Z',
+                                'sp=rl&sr=c&se=2099-01-01T00%3A00%3A00Z'])
+def test_restore_starts_new_event_stream(tmp_path, sas):
+    events = tmp_path / 'events.jsonl'
+    events.write_text('old event\n')
+    env = {**os.environ, 'RRB_READ_SAS': sas,
+           'RRB_RESTORE_CUTOFF': 'invalid', 'RRB_WORM_PREFIX': 'prod-01', 'RRB_SNAPSHOT_ID': 'snapshot',
+           'RRB_RESTORE_TARGET': '/tmp/restore', 'RRB_BASELINE_MANIFEST': '/tmp/baseline',
+           'RRB_RESTIC_PASSWORD_FILE': '/tmp/password', 'RRB_WORM_ACCOUNT': 'account',
+           'RRB_WORM_CONTAINER': 'container', 'RRB_EVENTS_FILE': str(events),
+           'RRB_LOCAL_REPO': str(tmp_path / 'repo')}
+    result = subprocess.run([_bash(), str(RESTORE)], env=env, capture_output=True, text=True)
+    assert result.returncode == 1
+    rows = [json.loads(line) for line in events.read_text().splitlines()]
+    assert rows[0]['step'] == 'azcopy-download'
