@@ -1,0 +1,25 @@
+# /etc/systemd/system/dashboard.service
+# M4: Flask API + compiled React assets via Gunicorn over TLS on 8443.
+# Loopback only until an authenticated access path is configured.
+[Unit]
+Description=Rashomon dashboard (Flask + React) on mgmt-01
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=dashsvc
+Group=dashsvc
+WorkingDirectory=/opt/rrb-m4
+Environment=RRB_DATA_ROOT=/var/lib/rrb RRB_TLS_CERT=/etc/rrb/tls/fullchain.pem RRB_TLS_KEY=/etc/rrb/tls/privkey.pem HOME=/tmp
+ExecStart=/opt/rrb-m4/.venv/bin/gunicorn --workers 2 --bind 127.0.0.1:8443 --certfile=${RRB_TLS_CERT} --keyfile=${RRB_TLS_KEY} dash.app:app
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadOnlyPaths=/opt/rrb-m4 /var/lib/rrb
+
+[Install]
+WantedBy=multi-user.target

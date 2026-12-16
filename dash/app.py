@@ -1,0 +1,248 @@
+"""M4 Flask dashboard API (F-13, F-14, P-5b, P-7).
+
+Pure local-file reader of /var/lib/rrb (docs/files_layout.md). Serves the
+compiled React assets plus a read-only JSON API through Gunicorn on
+mgmt-01:8443. Alert clause text comes from lib/policy_render.py; the browser
+compares it with the recorded text at render time to show MATCH.
+"""
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+from flask import Flask, jsonify, send_from_directory
+
+from dash.puller import valid_record
+from lib.policy_render import render
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC_DIR = ROOT / "dash" / "static"
+RTO_TARGET_S = 1800
+RPO_FRESH_S = 24 * 60 * 60
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _parse_ts(value) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    from lib.wire import read_jsonl
+
+    if not path.is_file():
+        return []
+    try:
+        return read_jsonl(str(path))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return []
+
+
+def _load_snapshots(root: Path, now: datetime) -> dict:
+    sources = []
+    snap_dir = root / "snapshots"
+    if snap_dir.is_dir():
+        for path in sorted(snap_dir.glob("snap-*.json")):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if not valid_record(record, "snapshots.json"):
+                continue
+            latest_at = None
+            times = [s.get("time") for s in record.get("snapshots", []) if s.get("time")]
+            if times:
+                latest_at = max(times)
+            age = None
+            latest_dt = _parse_ts(latest_at)
+            if latest_dt is not None:
+                age = max(0, int((now - latest_dt).total_seconds()))
+            entry = {
+                "file": path.name,
+                "schema": record["schema"],
+                "ok": record["ok"],
+                "vm": record.get("vm"),
+                "snapshots": record["snapshots"],
+                "generations": record["generations"],
+                "latest_at": latest_at,
+                "age_seconds": age,
+                "fresh": age is not None and age <= RPO_FRESH_S,
+            }
+            if "error" in record:
+                entry["error"] = record["error"]
+            sources.append(entry)
+    return {"sources": sources}
+
+
+def _load_change_rate() -> dict:
+    return {
+        "available": False,
+        "reason": (
+            "No schema-shaped producer for a continuous change-rate series yet "
+            "(M3 handoff: treat this panel as unavailable until agreed and tested)."
+        ),
+        "threshold_files": 200,
+        "window_s": 600,
+    }
+
+
+def _load_alerts(root: Path) -> list[dict]:
+    records = _read_jsonl(root / "alerts" / "alerts.jsonl")
+    alerts = []
+    for record in records:
+        if not valid_record(record, "alert_record.json"):
+            continue
+        try:
+            clause = render(record["policy_ref"], record["type"])
+        except (KeyError, OSError):
+            clause = None
+        alerts.append({**record, "clause_text": clause})
+    return alerts
+
+
+def _load_deny(root: Path) -> list[dict]:
+    records = _read_jsonl(root / "deny" / "deny.jsonl")
+    return [r for r in records if valid_record(r, "deny.json")]
+
+
+def _load_restore(root: Path) -> dict:
+    events = [
+        r for r in _read_jsonl(root / "restore" / "restore-latest.jsonl")
+        if valid_record(r, "restore_events.json")
+    ]
+    if not events:
+        return {
+            "events": [],
+            "progress": {
+                "status": "idle",
+                "current_step": None,
+                "started_at": None,
+                "last_ts": None,
+                "elapsed_s": 0,
+                "files_done": 0,
+                "files_total": 0,
+                "verified": False,
+                "rto_target_s": RTO_TARGET_S,
+                "rto_ok": None,
+            },
+        }
+
+    started_at = events[0]["ts"]
+    last_ts = events[-1]["ts"]
+    start_dt = _parse_ts(started_at)
+    last_dt = _parse_ts(last_ts)
+    elapsed = None
+    if start_dt is not None and last_dt is not None:
+        elapsed = max(0, int((last_dt - start_dt).total_seconds()))
+
+    status = "in-progress"
+    for event in events:
+        if event.get("status") in ("fail", "aborted"):
+            status = event["status"]
+    report_ok = any(
+        e.get("step") == "report" and e.get("status") == "ok" for e in events
+    )
+    if report_ok and status not in ("fail", "aborted"):
+        status = "ok"
+
+    files_done = 0
+    files_total = 0
+    for event in events:
+        if "files_done" in event:
+            files_done = event["files_done"]
+        if "files_total" in event:
+            files_total = event["files_total"]
+
+    verified = any(
+        e.get("step") == "verify" and e.get("status") == "ok" for e in events
+    )
+    return {
+        "events": events,
+        "progress": {
+            "status": status,
+            "current_step": events[-1].get("step"),
+            "started_at": started_at,
+            "last_ts": last_ts,
+            "elapsed_s": elapsed or 0,
+            "files_done": files_done,
+            "files_total": files_total,
+            "verified": verified,
+            "rto_target_s": RTO_TARGET_S,
+            "rto_ok": (elapsed or 0) <= RTO_TARGET_S,
+        },
+    }
+
+
+def dashboard_state(root: Path) -> dict:
+    now = _utc_now()
+    return {
+        "generated_at": _iso(now),
+        "snapshots": _load_snapshots(root, now),
+        "change_rate": _load_change_rate(),
+        "alerts": _load_alerts(root),
+        "deny": _load_deny(root),
+        "restore": _load_restore(root),
+    }
+
+
+def create_app(data_root=None) -> Flask:
+    app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
+    root = Path(
+        data_root
+        if data_root is not None
+        else os.environ.get("RRB_DATA_ROOT", "/var/lib/rrb")
+    )
+    app.config["RRB_DATA_ROOT"] = root
+
+    @app.after_request
+    def harden_headers(response):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    @app.get("/")
+    def index():
+        return send_from_directory(str(STATIC_DIR), "index.html")
+
+    @app.get("/api/state")
+    def api_state():
+        return jsonify(dashboard_state(root))
+
+    @app.get("/api/snapshots")
+    def api_snapshots():
+        return jsonify(_load_snapshots(root, _utc_now()))
+
+    @app.get("/api/change-rate")
+    def api_change_rate():
+        return jsonify(_load_change_rate())
+
+    @app.get("/api/alerts")
+    def api_alerts():
+        return jsonify({"alerts": _load_alerts(root)})
+
+    @app.get("/api/deny")
+    def api_deny():
+        return jsonify({"deny": _load_deny(root)})
+
+    @app.get("/api/restore")
+    def api_restore():
+        return jsonify(_load_restore(root))
+
+    return app
+
+
+app = create_app()

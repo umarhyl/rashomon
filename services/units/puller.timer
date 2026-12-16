@@ -1,0 +1,12 @@
+# /etc/systemd/system/puller.timer
+# M4: dashboard pull cadence (independent of the UI).
+[Unit]
+Description=RRB dashboard puller timer (15s)
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=15s
+Unit=puller.service
+
+[Install]
+WantedBy=timers.target

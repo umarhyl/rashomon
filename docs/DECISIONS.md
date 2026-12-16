@@ -132,3 +132,13 @@ bkup-01 itself (IMDS token -> container list -> HTTP 200). | Rejected:
 SAS-in-config as sole mechanism (a secret file to manage when the VM
 already has a perfectly scoped identity); routing copy through mgmt (breaks
 the backup-zone self-sufficiency story). Merges with main's D-11..D-17.
+
+D-19 | 2026-12-16 | Dashboard frontend = React, replacing the original Jinja
+templates (issue #5, PRD §6.4). Flask serves the compiled React assets and
+a read-only JSON API through Gunicorn over TLS on `mgmt-01:8443`; React
+refreshes the four panels every 5 s and computes `MATCH` at render time by
+comparing recorded alert text with the clause supplied by
+`lib/policy_render.py`. Node.js is build-time only; committed build output
+lives in `dash/static/`. | Rejected: Jinja server-rendered templates (issue
+#5 design update; a 5 s fetch-polling React UI keeps the same local-file
+dashboard contract without adding a backend state service).

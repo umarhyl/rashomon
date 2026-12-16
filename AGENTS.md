@@ -44,8 +44,11 @@ disagree, **the DOCX plans win** — then fix this file.
   local mount. NO forget/prune during the demo window (append-only regime).
 - **Locked copy** = Azure Blob WORM (container-level 30 d, locked once via
   Portal/ARM — SAS cannot lock). Copy SAS is `sp=c` (create only).
-- **Dashboard** = pure local file reader of `/var/lib/rrb/` (see
-  `docs/files_layout.md`); `dash/puller.py` is the only network component.
+- **Dashboard** = Flask API + React compiled assets, pure local file reader
+  of `/var/lib/rrb/` (see `docs/files_layout.md`); `dash/puller.py` is the
+  only network component. React replaces Jinja (D-19, PRD §6.4, issue #5):
+  5 s refresh, `MATCH` computed in the browser by string comparison against
+  the clause supplied by `lib/policy_render.py`.
 - **Ansible** = bootstrap/config/reset/rebuild only, from mgmt-01,
   SSH-only. NEVER the live demo acts. Fallback for every playbook:
   `docs/runbook.md`.
@@ -56,8 +59,9 @@ disagree, **the DOCX plans win** — then fix this file.
 
 ```bash
 python3 -m pytest tests/ -v        # run all tests
-python3 -m compileall -q lib services tools tests   # syntax check
+python3 -m compileall -q lib services tools tests dash   # syntax check
 python3 tools/policy_sync.py --check                # render-vs-policy drift (must be 0)
+cd dash/frontend && npm test && npm run build       # React tests + static assets
 ```
 
 All test/validate commands must pass without Azure credentials — tests run
@@ -71,8 +75,8 @@ schemas/    JSON contracts: alert/1, restore/1, hb/1, snap/1
 policies/   FROZEN policy.md + alert_policy.txt (single alert-text source)
 lib/        policy_render.py, wire.py (shared by everything)
 services/   sensor/ evaluator/ pollers/ restic_wrapper/ abort_helper/
-dash/       Flask dashboard (mgmt-01) + puller.py
-restore/    restore.sh + events emitter
+dash/       Flask API (app.py) + puller.py + React frontend/ -> static/ (mgmt-01)
+restore/    restore.sh + events_emitter.sh (restore/1 RTO stream)
 ansible/    M6 playbooks; inventory.ini
 ops/        stop-all.sh, cost ledger
 tests/      red-first tests + golden fixtures
