@@ -20,7 +20,7 @@ Specifically, Rashomon enforces four defense-in-depth invariants:
 
 1. **Pull-only isolation & credential asymmetry (`P-1`, `P-3`):** Production hosts (`app-01`, `db-01`) run no backup agent, hold no backup credentials, and initiate zero flows toward the backup zone. `bkup-01` pulls watched trees over a read-only `sshfs` mount on TCP port 22 using a restricted, chrooted `internal-sftp` account whose private key exists only on `bkup-01`. Port 873 (`rsync`) is absent from the stack.
 2. **Control-plane immutability (`P-2`):** Local append-only `restic` snapshots (with `forget`/`prune` disabled during the protection window) are replicated into an **Azure Blob Storage WORM** container (`worm-backups`) with a **30-day container-level time-based retention policy**, permanently **locked** via ARM on 2026-12-16 (`E-06`, immutable until 2027-01-15). The WORM copy step authenticates via `bkup-01`'s **managed identity** (D-18, scoped `Storage Blob Data Contributor` on the storage account — see §8 for the recorded P-3 deviation); a container-scoped **create-only SAS (`sp=c`)** is retained as the `sas_check` gate-test validation artifact. Lock semantics were proven on throwaway scratch containers **before any real data** was uploaded (`E-04`); the full timeline (including the upload-then-lock sequence deviation) is documented in §8.
-3. **Out-of-band detection & fail-safe abort (`P-5a`, `P-5b`, `P-5c`):** Detection authority resides in the management zone (`mgmt-01`), which pulls full-listing diffs of production watched trees every ≤30 s. When more than 200 files change within 10 minutes—or when storage deletions, dropped prod→bkup connections, or backup credential abuse occur—`mgmt-01` emits an alert within ≤120 s whose body is rendered **verbatim** from the frozen policy via `lib/policy_render.py` (`tools/policy_sync.py --check` = 0 drift) and triggers a fail-safe backup abort + quarantine so ≥2 clean generations remain intact.
+3. **Out-of-band detection & fail-safe abort (`P-5a`, `P-5b`, `P-5c`):** The management evaluator polls production listings and triggers abort and quarantine on mass change or listing loss. Firewall drops and storage deletion attempts produce alert-only records. Credential-abuse alert emission remains pending. The 120-second Azure alert delivery target remains to be verified end-to-end.
 4. **Timed, checksum-verified recovery (`P-6`, `P-7`):** Recovery restores from the WORM copy that survived a live deletion attempt onto a clean, isolated restore host in `snet-mgmt` using a freshly minted read-only SAS (`sp=rl`), targeting an RTO of ≤30 minutes (RPO 24 hours) with 100% SHA-256 checksum verification against the anchored Act-0 baseline.
 
 ### 1.2 Architecture & Zones Diagram
@@ -30,7 +30,7 @@ The topology spans **two Azure for Students subscriptions joined by cross-tenant
 ```mermaid
 flowchart LR
     subgraph HUB["Hub VNet 10.11.0.0/16 (M1 subscription)"]
-        subgraph Prod["snet-prod (Production Zone)"]
+        subgraph Prod["Production Zone (snet-app and snet-db)"]
             APP["app-01 (10.11.10.5)<br/>Watched tree: /srv/pubfiles<br/>sshd :22 (chroot internal-sftp)"]
             DB["db-01 (10.11.20.5)<br/>DB dump tree<br/>sshd :22 (chroot internal-sftp)"]
         end
@@ -73,8 +73,8 @@ flowchart LR
 | Host | Zone / Subnet | Address | Primary Role | Inbound Allowed |
 |------|---------------|---------|--------------|-----------------|
 | `fw-01` | `snet-fw` (hub) | `10.11.99.5` | Inline UDR router & `nftables` zone firewall (named sets, logged default drop) | Transit via UDR; SSH `:22` from `mgmt-01` |
-| `app-01` | `snet-prod` (hub) | `10.11.10.5` | Production application host + decoy watched tree `/srv/pubfiles` | SSH `:22` only (from `bkup-01` & `mgmt-01`) |
-| `db-01` | `snet-prod` (hub) | `10.11.20.5` | Production database host + scheduled DB dump tree | SSH `:22` only (from `bkup-01` & `mgmt-01`) |
+| `app-01` | `snet-app` (hub) | `10.11.10.5` | Production application host + decoy watched tree `/srv/pubfiles` | SSH `:22` only (from `bkup-01` & `mgmt-01`) |
+| `db-01` | `snet-db` (hub) | `10.11.20.5` | Production database host + scheduled DB dump tree | SSH `:22` only (from `bkup-01` & `mgmt-01`) |
 | `bkup-01` | `snet-backup` (peer) | `10.12.30.5` | Read-only `sshfs` puller, local `restic` repos, WORM uploader (managed identity), abort gate | SSH `:22` from `mgmt-01` only |
 | `mgmt-01` | `snet-mgmt` (peer) | `10.12.90.5` | Sole detection evaluator, fw/Activity Log pollers, Flask dashboard (`:8443`), chrony clock authority, Ansible control node | Admin HTTPS `:8443` / SSH `:22` (MFA-protected admin access) |
 | `restore-vm` | `snet-mgmt` (peer) | `10.12.90.x` | Clean, isolated per-drill restore target for S3 timed recovery | SSH `:22` from `mgmt-01` only |

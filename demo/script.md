@@ -68,9 +68,9 @@
 
 1. **M2 (Attempt deletion — 60 s):**
    - From `mgmt-01`, run `az storage blob delete` against a blob inside `worm-backups`.
-   - Show the storage-layer denial: **HTTP 409 `BlobImmutabilityPolicyProtected`** (`[E-07]`). Explain why WORM is container-level 30-day locked via Portal/ARM (not a root-owned directory on `bkup-01`).
+   - Show the storage-layer denial: **HTTP 409 `BlobImmutableDueToPolicy`** (`[E-07]`). Explain why WORM is container-level 30-day locked via Portal/ARM (not a root-owned directory on `bkup-01`).
 2. **M3 + M4 (Denial Evidence & Alert — 90 s):**
-   - Show the Azure Activity Log poller recording a `deny/1` row (`S2`) and emitting the `P-5a` `blob-delete-attempt` alert on the dashboard (`[E-13]`).
+   - Show the Azure Blob resource logs via Log Analytics poller recording a `deny/1` row (`S2`) and emitting the `P-5a` `blob-delete-attempt` alert on the dashboard (`[E-13]`).
    - Key takeaway spoken aloud: *"The attack is both futile and visible."*
 
 ---
