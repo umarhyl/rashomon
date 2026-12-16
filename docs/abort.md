@@ -78,10 +78,15 @@ On 16 December 2026 a controlled backup-side request produced a local marker
 and an inactive, masked service. A repeated request succeeded with empty
 stdout. A subsequent two-host delivery from the mgmt service identity
 confirmed both receivers, the app marker and the masked backup unit. Both
-repositories had 26 snapshots before and after the delivery. The test
-markers and mask were removed, and the backup timer remained active.
-These were idle-job tests. A mid-run abort and alert-driven G3 drill remain
-outstanding.
+repositories had 26 snapshots before and after the delivery. Later on 16 December
+2026, a live alert-driven S1 drill (`tools/cryptlock_lite.py --max-files 250`
+at `06:37:08Z`) fired `mass-change` at `06:37:21.25Z` (13.1 s), automatically
+created `/srv/agent/ABORT` on both `app-01` and `bkup-01`, masked
+`restic-backup.service` (`LoadState=masked`, `ActiveState=inactive`), verified
+wrapper pre-flight exit code `3`, and kept both `prod-01` and `db-01` at 26
+snapshots. The test markers, runtime mask, and temporary script were removed
+and `/srv/pubfiles` was restored; `restic-backup.timer` remained active.
+A live mid-run abort during an active restic write remains outstanding.
 
 During the coordinated drill verify exit code 3 before any repo writes,
 then between batches with no snapshot added to the next repo. Separately
