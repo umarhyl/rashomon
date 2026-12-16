@@ -25,7 +25,8 @@
       ansible.builtin.apt:
         name: chrony
         state: present
-        update_cache: false      when: "'mgmt' in group_names"
+        update_cache: false
+      when: "'mgmt' in group_names"
 
     - name: Configure management clock sync without an NTP listener
       ansible.builtin.copy:
