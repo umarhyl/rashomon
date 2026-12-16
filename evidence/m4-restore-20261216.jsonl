@@ -1,0 +1,24 @@
+{"schema":"restore/1","step":"azcopy-download","status":"start","ts":"2026-12-16T12:39:51Z","detail":"Downloading individual blob versions from locked copy"}
+{"schema":"restore/1","step":"azcopy-download","status":"ok","ts":"2026-12-16T12:39:52Z","detail":"Downloaded versioned repository"}
+{"schema":"restore/1","step":"verify-generations","status":"start","ts":"2026-12-16T12:39:52Z","detail":"Checking reconstructed repository"}
+{"schema":"restore/1","step":"verify-generations","status":"ok","ts":"2026-12-16T12:39:53Z","detail":"Repository check passed; at least two snapshots available"}
+{"schema":"restore/1","step":"select","status":"start","ts":"2026-12-16T12:39:53Z","detail":"Selecting explicit restic snapshot"}
+{"schema":"restore/1","step":"select","status":"ok","ts":"2026-12-16T12:39:53Z","detail":"Selected snapshot c14422b81048"}
+{"schema":"restore/1","step":"restic-restore","status":"start","ts":"2026-12-16T12:39:53Z","detail":"Restoring snapshot c14422b81048 to clean restore target"}
+{"schema":"restore/1","step":"restic-restore","status":"ok","ts":"2026-12-16T12:39:54Z","detail":"Restored snapshot c14422b81048 to clean isolated host"}
+{"schema":"restore/1","step":"verify","status":"start","ts":"2026-12-16T12:39:54Z","detail":"Comparing SHA-256 checksums against anchored baseline"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:54Z","files_done":25,"files_total":321,"detail":"7% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:54Z","files_done":50,"files_total":321,"detail":"15% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:54Z","files_done":75,"files_total":321,"detail":"23% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:54Z","files_done":100,"files_total":321,"detail":"31% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:54Z","files_done":125,"files_total":321,"detail":"38% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:55Z","files_done":150,"files_total":321,"detail":"46% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:55Z","files_done":175,"files_total":321,"detail":"54% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:55Z","files_done":200,"files_total":321,"detail":"62% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:55Z","files_done":225,"files_total":321,"detail":"70% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:55Z","files_done":250,"files_total":321,"detail":"77% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:55Z","files_done":275,"files_total":321,"detail":"85% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:55Z","files_done":300,"files_total":321,"detail":"93% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-16T12:39:55Z","files_done":321,"files_total":321,"detail":"100% verified"}
+{"schema":"restore/1","step":"verify","status":"ok","ts":"2026-12-16T12:39:55Z","files_done":321,"files_total":321,"detail":"321/321 checksums matched (100%)"}
+{"schema":"restore/1","step":"report","status":"ok","ts":"2026-12-16T12:39:55Z","detail":"RTO 0m 4s (target <=30m), 100% verified"}
