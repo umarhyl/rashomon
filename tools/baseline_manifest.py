@@ -38,13 +38,20 @@ def generate(root: Path, out: Path) -> int:
     return 0
 
 
+def _normalize_rel(rel: str) -> str:
+    # plain `sha256sum` emits "./"-prefixed paths; this tool does not
+    while rel.startswith("./"):
+        rel = rel[2:]
+    return rel
+
+
 def verify(root: Path, manifest: Path) -> int:
     expected = []
     for line in manifest.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         digest, rel = line.split("  ", 1)
-        expected.append((digest, rel))
+        expected.append((digest, _normalize_rel(rel)))
     # check all expected exist and match
     ok = True
     for digest, rel in expected:

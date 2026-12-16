@@ -1,0 +1,84 @@
+---
+- name: Clear approved transient rehearsal state without deleting backups or evidence
+  hosts: prod:backup
+  become: true
+  serial: 1
+  vars:
+    rrb_reset_approved: false
+    rrb_reset_evidence_reviewed: false
+  pre_tasks:
+    - name: Require explicit approval and prior evidence review
+      ansible.builtin.assert:
+        that:
+          - rrb_reset_approved | bool
+          - rrb_reset_evidence_reviewed | bool
+        fail_msg: "Set both reset approval flags only after evidence is saved and reviewed."
+
+    - name: Check that the backup job is not active
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - restic-backup.service
+      register: rrb_backup_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: inventory_hostname == 'bkup-01'
+
+    - name: Refuse to reset while a backup job is running
+      ansible.builtin.assert:
+        that:
+          - rrb_backup_active.rc != 0
+        fail_msg: "restic-backup.service is active; stop and inspect it before resetting."
+      when: inventory_hostname == 'bkup-01'
+
+    - name: Read runtime mask state
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-enabled
+          - restic-backup.service
+      register: rrb_backup_enabled
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: inventory_hostname == 'bkup-01'
+
+  tasks:
+    - name: Remove the reviewed ABORT marker on prod and bkup
+      ansible.builtin.file:
+        path: /srv/agent/ABORT
+        state: absent
+
+    - name: Remove only the runtime mask created by the abort receiver
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - unmask
+          - --runtime
+          - restic-backup.service
+      when:
+        - inventory_hostname == 'bkup-01'
+        - "'masked' in rrb_backup_enabled.stdout"
+      register: rrb_unmask_result
+      changed_when: "'Removed' in (rrb_unmask_result.stdout | default(''))"
+
+    - name: Remove only the rebuild verification scratch directory
+      ansible.builtin.file:
+        path: /var/tmp/rrb-rebuild-verify
+        state: absent
+      when: inventory_hostname == 'bkup-01'
+
+    - name: Remove only the rebuild download staging directory
+      ansible.builtin.file:
+        path: /var/tmp/rrb-rebuild
+        state: absent
+      when: inventory_hostname == 'bkup-01'
+
+    - name: Reload systemd after releasing a runtime mask
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when:
+        - inventory_hostname == 'bkup-01'
+        - "'masked' in rrb_backup_enabled.stdout"

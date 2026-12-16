@@ -1,11 +1,82 @@
-# Bootstrap playbook — VMs, packages, sshd hardening, systemd units.
-# Raw fallback: docs/runbook.md "Bootstrap a VM".
-# D1 task (M6). Fill in during Wave 1.
+# Bootstrap existing M6-managed VMs. fw-01 remains M1-only; restore-01 is
+# ephemeral and is bootstrapped separately when it is provisioned.
+# Manual fallback: docs/runbook.md, "D0: Install Ansible" and "D1: Bootstrap".
 ---
-- name: Bootstrap all project VMs
-  hosts: all
+- name: Bootstrap M6-managed VMs
+  hosts: prod:backup:mgmt
   become: true
+  gather_facts: true
+  serial: 1
+  vars:
+    base_packages:
+      - ca-certificates
+      - openssh-client
+      - openssh-server
   tasks:
-    - name: Placeholder — packages per docs/runtime_manifest.md
-      ansible.builtin.debug:
-        msg: "TODO D1: apt packages, sshd_config.d/rrb.conf, systemd units per manifest row"
+    - name: Install base packages
+      ansible.builtin.apt:
+        name: "{{ base_packages }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install Chrony on the management clock authority
+      ansible.builtin.apt:
+        name: chrony
+        state: present
+      when: "'mgmt' in group_names"
+
+    - name: Configure management clock sync without an NTP listener
+      ansible.builtin.copy:
+        dest: /etc/chrony/chrony.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          server 168.63.129.16 iburst minpoll 4 maxpoll 10
+          driftfile /var/lib/chrony/chrony.drift
+          makestep 1 3
+          rtcsync
+          port 0
+          cmdport 0
+      when: "'mgmt' in group_names"
+      notify: Restart chrony
+
+    - name: Enable and start Chrony on mgmt-01
+      ansible.builtin.service:
+        name: chrony
+        state: started
+        enabled: true
+      when: "'mgmt' in group_names"
+
+    - name: Install SSH hardening drop-in
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-rrb-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitEmptyPasswords no
+          PubkeyAuthentication yes
+          MaxAuthTries 4
+          LoginGraceTime 30
+      notify: Reload ssh
+
+    - name: Validate the installed SSH daemon configuration
+      ansible.builtin.command: sshd -t
+      changed_when: false
+      check_mode: false
+
+  handlers:
+    - name: Restart chrony
+      ansible.builtin.service:
+        name: chrony
+        state: restarted
+
+    - name: Reload ssh
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded
