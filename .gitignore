@@ -22,6 +22,10 @@ venv/
 group_vars/*/vault.yml
 ansible/*.log
 
+# Node / React frontend build dependencies
+node_modules/
+dash/frontend/coverage/
+
 # Editors / OS
 .idea/
 .vscode/
