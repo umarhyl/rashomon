@@ -17,14 +17,15 @@
       ansible.builtin.apt:
         name: "{{ base_packages }}"
         state: present
-        update_cache: true
-        cache_valid_time: 3600
+        # bkup-01 has no apt-mirror egress by design (fw-01 allowlist:
+        # blob storage only); all base packages are pre-installed fleet-wide
+        update_cache: false
 
     - name: Install Chrony on the management clock authority
       ansible.builtin.apt:
         name: chrony
         state: present
-      when: "'mgmt' in group_names"
+        update_cache: false      when: "'mgmt' in group_names"
 
     - name: Configure management clock sync without an NTP listener
       ansible.builtin.copy:
