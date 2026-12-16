@@ -1,0 +1,232 @@
+"""M4 dashboard puller (P-7). Single writer of /var/lib/rrb.
+
+Responsibilities:
+- ingest local mgmt-01 M3 spools (/var/lib/rrb-m3) into the dashboard tree:
+    alerts.jsonl                 -> /var/lib/rrb/alerts/alerts.jsonl
+    fw.jsonl + azure.jsonl       -> /var/lib/rrb/deny/deny.jsonl
+- pull snapshots from bkup-01 and the restore/1 stream from restore-01 over
+  SFTP (the only network component in the dashboard stack).
+- validate every record against schemas/*.json, deduplicate repeated reads,
+  skip partial trailing lines, and publish atomically (tmp + rename).
+- never read or write backup credentials or repo passwords.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+from functools import lru_cache
+from pathlib import Path
+
+import jsonschema
+
+from lib.wire import atomic_publish
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMAS = ROOT / "schemas"
+
+SNAP_HOST = "bkup-01"
+SNAP_REMOTE_DIR = "/var/lib/rrb/snapshots"
+SNAPSHOT_CANDIDATES = {
+    "app-01": ("snap-app-01.json", "snap-prod-01.json"),
+    "db-01": ("snap-db-01.json",),
+}
+RESTORE_HOST = "restore-01"
+RESTORE_REMOTE = "/var/lib/rrb/restore/restore-latest.jsonl"
+
+HOST_ALIASES = {
+    "bkup-01": "rrb-bkup-pull",
+    "restore-01": "rrb-restore-pull",
+}
+
+
+@lru_cache(maxsize=None)
+def _validator(schema_name: str) -> jsonschema.protocols.Validator:
+    schema = json.loads((SCHEMAS / schema_name).read_text(encoding="utf-8"))
+    return jsonschema.Draft202012Validator(schema)
+
+
+def valid_record(record, schema_name: str) -> bool:
+    return isinstance(record, dict) and _validator(schema_name).is_valid(record)
+
+
+def _canonical(record: dict) -> str:
+    return json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _parse_jsonl_bytes(data: bytes) -> list[dict]:
+    """Parse complete JSONL lines; ignore a partial trailing line and invalid rows."""
+    records: list[dict] = []
+    parts = data.split(b"\n")
+    if data and not data.endswith(b"\n"):
+        parts = parts[:-1]
+    for raw in parts:
+        if not raw.strip():
+            continue
+        try:
+            record = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if isinstance(record, dict):
+            records.append(record)
+    return records
+
+
+def _read_jsonl_path(path: Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    return _parse_jsonl_bytes(path.read_bytes())
+
+
+def _write_jsonl_atomic(path: Path, records: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = "".join(
+        json.dumps(record, ensure_ascii=False, allow_nan=False) + "\n"
+        for record in records
+    )
+    atomic_publish(str(path), data)
+
+
+def _merge_jsonl(source_records: list[dict], dest_path: Path, schema_name: str,
+                 sort_key=None) -> None:
+    existing = [r for r in _read_jsonl_path(dest_path) if valid_record(r, schema_name)]
+    seen = {_canonical(r) for r in existing}
+    merged = list(existing)
+    changed = False
+    for record in source_records:
+        if not valid_record(record, schema_name):
+            continue
+        key = _canonical(record)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(record)
+        changed = True
+    if sort_key is not None and changed:
+        merged.sort(key=sort_key)
+    if changed:
+        _write_jsonl_atomic(dest_path, merged)
+
+
+def ingest_local(m3_dir, dest_root) -> None:
+    m3 = Path(m3_dir)
+    dest = Path(dest_root)
+
+    alerts_src = m3 / "alerts.jsonl"
+    if alerts_src.is_file():
+        _merge_jsonl(
+            _parse_jsonl_bytes(alerts_src.read_bytes()),
+            dest / "alerts" / "alerts.jsonl",
+            "alert_record.json",
+        )
+
+    deny_rows: list[dict] = []
+    for name in ("fw.jsonl", "azure.jsonl"):
+        source = m3 / name
+        if source.is_file():
+            deny_rows.extend(_parse_jsonl_bytes(source.read_bytes()))
+    valid_deny = [r for r in deny_rows if valid_record(r, "deny.json")]
+    if valid_deny:
+        deduped: dict[str, dict] = {}
+        for row in valid_deny:
+            deduped.setdefault(_canonical(row), row)
+        ordered = sorted(deduped.values(), key=lambda r: (r.get("ts", ""), _canonical(r)))
+        _merge_jsonl(
+            ordered,
+            dest / "deny" / "deny.jsonl",
+            "deny.json",
+            sort_key=lambda r: (r.get("ts", ""), _canonical(r)),
+        )
+
+
+def pull_snapshots(source, dest_root) -> None:
+    dest = Path(dest_root) / "snapshots"
+    for vm, candidates in SNAPSHOT_CANDIDATES.items():
+        data = None
+        for name in candidates:
+            payload = source.get(SNAP_HOST, f"{SNAP_REMOTE_DIR}/{name}")
+            if payload is not None:
+                data = payload
+                break
+        if data is None:
+            continue
+        try:
+            record = json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not valid_record(record, "snapshots.json"):
+            continue
+        dest.mkdir(parents=True, exist_ok=True)
+        atomic_publish(
+            str(dest / f"snap-{vm}.json"),
+            json.dumps(record, indent=2, sort_keys=True) + "\n",
+        )
+
+
+def pull_restore(source, dest_root) -> None:
+    payload = source.get(RESTORE_HOST, RESTORE_REMOTE)
+    if payload is None:
+        return
+    valid = [
+        record for record in _parse_jsonl_bytes(payload)
+        if valid_record(record, "restore_events.json")
+    ]
+    if not valid:
+        return
+    _write_jsonl_atomic(
+        Path(dest_root) / "restore" / "restore-latest.jsonl",
+        valid,
+    )
+
+
+class SftpSource:
+    """Read-only SFTP fetcher using the pinned mgmt-01 SSH config."""
+
+    def __init__(self, ssh_config: str = "/etc/rrb/dash_ssh_config", timeout: int = 30):
+        self.ssh_config = ssh_config
+        self.timeout = timeout
+
+    def get(self, host: str, remote_path: str) -> bytes | None:
+        alias = HOST_ALIASES.get(host, host)
+        with tempfile.TemporaryDirectory(prefix="rrb-pull-") as tmp:
+            local = Path(tmp) / "payload"
+            batch = f"get {remote_path} {local.as_posix()}\n"
+            try:
+                proc = subprocess.run(
+                    [
+                        "sftp", "-F", self.ssh_config, "-T",
+                        "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                        "-o", "IdentitiesOnly=yes", "-b", "-", alias,
+                    ],
+                    input=batch,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout,
+                )
+            except (OSError, subprocess.SubprocessError):
+                return None
+            if proc.returncode != 0 or not local.is_file():
+                return None
+            return local.read_bytes()
+
+
+def pull_once(m3_dir=None, dest_root=None, source=None) -> None:
+    m3 = Path(m3_dir or os.environ.get("RRB_M3_DIR", "/var/lib/rrb-m3"))
+    dest = Path(dest_root or os.environ.get("RRB_DATA_ROOT", "/var/lib/rrb"))
+    ingest_local(m3, dest)
+    if source is not None:
+        pull_snapshots(source, dest)
+        pull_restore(source, dest)
+
+
+def main() -> int:
+    source = SftpSource(
+        ssh_config=os.environ.get("RRB_PULL_SSH_CONFIG", "/etc/rrb/dash_ssh_config")
+    )
+    pull_once(source=source)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
