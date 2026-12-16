@@ -72,25 +72,39 @@ def run_worm_copy(config_path: Optional[str] = None) -> int:
         print(f"worm_copy: invalid method {method}", file=sys.stderr)
         return 2
 
+    auth_mode = worm.get("auth_mode", "sas")
+    if auth_mode not in ("sas", "msi"):
+        print(f"worm_copy: invalid auth_mode {auth_mode}", file=sys.stderr)
+        return 2
+
     container_url_env = worm.get("container_url_env", "RRB_WORM_CONTAINER_URL")
-    container_url = os.environ.get(container_url_env, "")
+    container_url = os.environ.get(container_url_env, "") or worm.get("container_url", "")
     if not container_url:
-        print("worm_copy: container URL env not set", file=sys.stderr)
+        print("worm_copy: container URL not set", file=sys.stderr)
         return 2
     cname = _container_name_from_url(container_url)
     if not cname:
         print("worm_copy: could not determine container name", file=sys.stderr)
         return 2
 
-    try:
-        sas = _read_sas(cfg)
-    except Exception as e:
-        _log_event(log_path, {"event": "worm_copy_error", "reason": "sas_unavailable", "detail": type(e).__name__})
-        print("worm_copy: SAS unavailable", file=sys.stderr)
-        return 2
-
-    # Build destination URL (SAS appended in memory only)
-    dest = container_url.rstrip("/") + "?" + sas.lstrip("?")
+    azcopy_env = {
+        **os.environ,
+        "AZCOPY_JOB_PLAN_LOCATION": os.environ.get("AZCOPY_JOB_PLAN_LOCATION", "/tmp/azcopy"),
+        "AZCOPY_LOG_LOCATION": os.environ.get("AZCOPY_LOG_LOCATION", "/tmp/azcopy"),
+    }
+    sas = ""
+    if auth_mode == "msi":
+        azcopy_env["AZCOPY_AUTO_LOGIN_TYPE"] = "MSI"
+        dest = container_url.rstrip("/")
+    else:
+        try:
+            sas = _read_sas(cfg)
+        except Exception as e:
+            _log_event(log_path, {"event": "worm_copy_error", "reason": "sas_unavailable", "detail": type(e).__name__})
+            print("worm_copy: SAS unavailable", file=sys.stderr)
+            return 2
+        # Build destination URL (SAS appended in memory only)
+        dest = container_url.rstrip("/") + "?" + sas.lstrip("?")
 
     for b in cfg.get("batches", []):
         name = b["name"]
@@ -121,7 +135,7 @@ def run_worm_copy(config_path: Optional[str] = None) -> int:
         else:
             # UNVERIFIED with sp=c; kept as explicit option
             cmd = [azcopy_bin, "sync", repo, dest, "--delete-destination=false"]
-        r = _run(cmd)
+        r = _run(cmd, env=azcopy_env)
         _log_event(log_path, {"event": "worm_copy_upload", "batch": name, "method": method, "rc": r.returncode, "container": cname})
         if r.returncode != 0:
             print(f"worm_copy: upload failed for {name}", file=sys.stderr)
@@ -137,15 +151,16 @@ def run_worm_copy(config_path: Optional[str] = None) -> int:
             "method": method,
             "result": "ok",
         }
-        meta_dir = Path("/var/lib/rrb/worm-copy-logs")
+        meta_dir = Path(worm.get("meta_dir", "/var/lib/rrb/worm-copy-logs"))
         meta_dir.mkdir(parents=True, exist_ok=True)
         meta_path = meta_dir / f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{name}.json"
         meta_path.write_text(json.dumps(meta, sort_keys=True) + "\n", encoding="utf-8")
         # best-effort upload of meta log under _meta/logs/
         log_prefix = worm.get("log_prefix", "_meta/logs")
-        meta_dest = container_url.rstrip("/") + "/" + log_prefix + "/" + meta_path.name + "?" + sas.lstrip("?")
+        meta_base = container_url.rstrip("/") + "/" + log_prefix + "/" + meta_path.name
+        meta_dest = meta_base if auth_mode == "msi" else meta_base + "?" + sas.lstrip("?")
         meta_cmd = [azcopy_bin, "copy", str(meta_path), meta_dest, "--overwrite=false"]
-        rm = _run(meta_cmd)
+        rm = _run(meta_cmd, env=azcopy_env)
         _log_event(log_path, {"event": "worm_copy_meta_upload", "batch": name, "rc": rm.returncode})
         # do not fail whole job if meta upload fails? safer to fail closed
         if rm.returncode != 0:

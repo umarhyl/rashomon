@@ -111,3 +111,17 @@ Recorded after the hosts were brought up; no secrets included.
 7. `prod->bkup` TCP 22/443 from app-01 and db-01 times out (P-1 evidence);
    both prod hosts listen on 22 only (plus loopback resolver stubs).
 
+## Live D3 update (2026-12-16, bkup-01)
+
+1. **WORM copy live via Managed Identity (D-18).** `worm_copy.py` now supports
+   `auth_mode: "msi"` (`AZCOPY_AUTO_LOGIN_TYPE=MSI`, `AZCOPY_JOB_PLAN_LOCATION=/tmp/azcopy`)
+   and `worm.container_url` in `/etc/rrb/restic-wrapper.conf` while keeping SAS mode intact.
+   `worm-copy.timer` is enabled and active; live runs passed `restic check` for both
+   `prod-01` and `db-01` and uploaded 80 blobs (including `_meta/logs/*.json`) to
+   `strrbhub/worm-backups`.
+2. **Live between-batches abort verified (P-5c / E-12).** Triggering `/srv/agent/ABORT`
+   during a backup run (`07:02:21Z`) completed `prod-01` (`f00dac2e`) and aborted before
+   `db-01` (`phase=between_batches`, `rc=3`, `db-01` unchanged at 27 snapshots).
+3. **Remaining M2 gate item:** witnessed WORM lock ceremony on `worm-backups` (requires
+   M1 ARM control-plane permission + M5 witness per D-07/D-16).
+
