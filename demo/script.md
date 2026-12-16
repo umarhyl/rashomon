@@ -37,11 +37,11 @@
 **Goal:** Prove the system is healthy, zoned, pull-only, and anchored before anything goes wrong.
 
 1. **M5 (Intro — 30 s):** Introduce Rashomon (*"A clean copy survives, and the restore is timed"*). State that every control maps to frozen policies `P-1..P-7` and every alert renders verbatim policy text.
-2. **M1 (Zones — 45 s):** Briefly show the 5-VM zoned VNet (`10.11.0.0/16`) with per-subnet UDR routing through `fw-01` (`nftables` named sets). Emphasize: **zero prod-initiated flows**, port 22 only (no rsync/873).
+2. **M1 (Zones — 45 s):** Briefly show the zoned topology — hub VNet `10.11.0.0/16` (fw/app/db) + peer VNet `10.12.0.0/16` (bkup/mgmt/restore) joined by cross-subscription peering (D-11), with symmetric UDRs routing ALL inter-zone traffic through `fw-01` (`nftables` named sets). Emphasize: **zero prod-initiated flows**, port 22 only (no rsync/873).
 3. **M2 + M4 (Healthy Backup & Dashboard — 75 s):**
    - Show live app / `/srv/pubfiles` on `app-01` and the anchored Act-0 `sha256sum` baseline manifest (`[E-08]`).
    - Show Dashboard Panel 1: **≥2 clean backup generations**, RPO 24 h stated aloud, WORM container (`worm-backups`, 30-day locked retention) active.
-   - Show `tools/policy_sync.py --check` = 0 drift (`[E-02]`).
+   - Show `tools/policy_sync.py --check` = 0 drift (`[E-19]`).
 
 ---
 
@@ -50,8 +50,8 @@
 **Goal:** Show unsuppressible mgmt-zone detection (≤120 s), verbatim `P-5a` alert, and fail-safe backup abort + quarantine (`P-5c`).
 
 1. **M3 (Launch sanctioned demo strain — 45 s):**
-   - State aloud the honest scope of `cryptlock_demo.py`: AES-256-GCM on `/srv/pubfiles`, renames to `*.cryptlock`, drops `README_DEMO.txt` (*SANCTIONED CLASS-PROJECT DEMO STRAIN*). No persistence, no C2, no lateral movement, no anti-analysis.
-   - Run `cryptlock_demo.py` as app user on `app-01` (>200 files modified).
+   - State aloud the honest scope of `cryptlock_lite.py`: AES-256-GCM on `/srv/pubfiles`, renames to `*.cryptlock`, drops `README_DEMO.txt` (*SANCTIONED CLASS-PROJECT DEMO STRAIN*). No persistence, no C2, no lateral movement, no anti-analysis.
+   - Run `cryptlock_lite.py` as app user on `app-01` (>200 files modified).
 2. **M3 + M4 (Detection & Alert — 90 s):**
    - Point to Dashboard Panel 2 (change-rate sparkline crossing the 200-files/10-min policy red line) and Panel 3 (Alert Feed).
    - Highlight: detection authority is `mgmt-01` evaluator pulling full-listing diffs every ≤30 s (not a killable prod daemon).
@@ -85,8 +85,8 @@
    - State aloud: *pull-only means `bkup-01` initiates NEW on port 22; prod-initiated NEW hits explicit logged drop.*
 2. **M2 + M3 (SAS scope abuse — 105 s):**
    - Attempt to list/read/delete blobs using the backup copy SAS (`sp=c`, create-only) from outside `bkup-01`.
-   - Show **HTTP 403 `AuthorizationPermissionMismatch`** and `tools/sas_check.sh` verification (`[E-05]`).
-   - Show `P-5a` `credential-abuse` alert + `deny/1` row on dashboard (`[E-14]`).
+   - Show **HTTP 403 `AuthorizationPermissionMismatch`** and `tools/sas_check.sh` verification (`[E-04]` covers the scratch validation; live dry-run evidence per M2's register rows).
+   - Show the SAS denial in the DENIED panel (`deny/1` row). **Note:** the `credential-abuse` alert type has no live emitter yet (M3 backlog, issue #4 — F-06/P-5a require it); narrate from the golden fixture (`tests/fixtures/alerts/credential-abuse.json`, rendered by the dashboard) and state its live-emitter status honestly. If M3 lands the emitter before demo day, show the live alert instead.
 
 ---
 
@@ -117,7 +117,7 @@
 |------|-----|---------------|---------------|---------|----------|
 | **S1** | Act 1 | `mass-change` (+ `sensor-offline` if killed) | `P-5a`, `P-5b`, `P-5c` | Detected ≤120 s; backup aborted & quarantined; ≥2 clean gens kept | `[E-09]`, `[E-11]`, `[E-12]` |
 | **S2** | Act 2 | `blob-delete-attempt` | `P-2`, `P-5a`, `P-5b` | WORM HTTP 409 denied; attempt logged & alerted | `[E-07]`, `[E-13]` |
-| **S4** | Act 3 | `fw-drop`, `credential-abuse` | `P-1`, `P-3`, `P-5a` | `fw-01` dropped prod→bkup; `sp=c` SAS denied read/delete | `[E-03]`, `[E-05]`, `[E-14]` |
+| **S4** | Act 3 | `fw-drop` (live), `credential-abuse` (fixture until M3 emitter lands) | `P-1`, `P-3`, `P-5a` | `fw-01` dropped prod→bkup; `sp=c` SAS denied read/delete | `[E-03]`, `[E-14]` |
 | **S3** | Act 4 | `restore/1` event stream | `P-6`, `P-7` | Restored to clean host ≤30 min RTO; 100% SHA-256 verified | `[E-08]`, `[E-15]` |
 
 2. **M5 (Stated Scope Limitations — 60 s):**

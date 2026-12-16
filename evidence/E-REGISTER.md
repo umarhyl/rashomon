@@ -3,6 +3,19 @@
 Owner (register & assembly): **M5 (`@queenta-wijaya`)**
 Rule: Each member commits and registers their **own** `[E-xx]` evidence at commit time — never retro-fitted on D6. M5 assembles and verifies completeness.
 
+## Numbering note (pre-rebase tag mapping)
+
+The branch history was force-rewritten once (rebase onto main, 2026-12-16).
+M5's pre-rewrite commits carried `[E-01]` (policy freeze) and `[E-02]`
+(policy_sync) per the earlier deployed numbering (orphaned revision
+`f033d50`, referenced by `docs/m3-integration.md` as the 15 Dec deployment).
+Under the merged-main numbering those IDs belong to M1's transit evidence
+(E-01/E-02 below), and M5's freeze artifacts are **E-19** (canonical).
+The rewritten commits `1588e11`/`efb2ffd` retain the old tags in their
+messages; history is preserved (correct-forward, no further rewrites).
+Anywhere a document cites `[E-01]`/`[E-02]` for the policy freeze or
+policy_sync, read **E-19**.
+
 ## Evidence Log
 
 | ID | Timestamp (UTC) | Artifact | Policy ref | Act/Card | Commit hash |
@@ -12,7 +25,7 @@ Rule: Each member commits and registers their **own** `[E-xx]` evidence at commi
 | E-03 | 2026-12-13T13:40Z | Cross-subscription transit proof (peering Connected): mgmt-01(10.12.90.5)→app-01:22 OPEN via fw-01; app-01→bkup-01:22 DROPPED + fw deny counter=4 packets logged (S4 path, cross-sub); bkup-01→app/db:22 OPEN (crown-jewel allow); bkup-01→app:873 timeout (873 purged everywhere) | P-1 | Act 0/S4 | (this commit) |
 | E-04 | 2026-12-13T14:45Z | WORM scratch validation (scratch + scratch2 on strrbhub): version-level immutability retains ALL versions through overwrite (201 = new version, old retained) AND marker-delete (202 removes current pointer only); 2 versions survived every attack; policy-set requires control-plane immutabilityPolicies/write (data-plane role correctly lacks it) | P-2 | S2 rehearsal | (this commit) |
 | E-05 | 2026-12-13T14:50Z | Production container worm-backups live: version-level WORM enabled + 30-day immutability (Unlocked until witnessed lock ceremony), 2 versions of test blob surviving overwrite attack; storage firewall default-deny (bypass None, shared-key disabled), only peer snet-mgmt via cross-sub VNet rule; mgmt-01 managed identity (20df950a) has Storage Blob Data Contributor scoped to the account | P-2, P-3 | Act 0/S2 | (this commit) |
-| E-06 | _PENDING_ | WORM 30-day container lock confirmation (`worm-backups`, witnessed by M5) | P-2 | Act 0 / G2 | _PENDING_ |
+| E-06 | 2026-12-16T07:49Z | 🔒 WORM 30-day container lock CEREMONY: `worm-backups` flipped Unlocked→Locked via `az storage container immutability-policy lock` (etag 8df592853d01561→8df5b493fc093e4), **witnessed by M3 (@umarhyl, project manager)** viewing M1's monitor directly (original plan designated M5 as witness; M3 witnessed — recorded truthfully). Teeth proven: policy-shorten rejected (ContainerImmutabilityPolicyFailure); identity delete of db-01/config DENIED 409 BlobImmutableDueToPolicy (RequestId 07a07fee); post-lock worm-copy run SUCCEEDED. Immutable until 2027-01-15. Recorded on m2-pipeline as E-15 (commit 1531dec) — that row reconciles HERE at merge; E-15 below remains reserved for the S3 restore drill. | P-2 | Act 2 / S2 | m2-pipeline 1531dec |
 | E-07 | _PENDING_ | `T-P2-worm` pass post-lock (upload OK; overwrite & delete HTTP 409 denied) | P-2 | Act 2 / S2 | _PENDING_ |
 | E-08 | 2026-12-15T07:01Z | Act-0 SHA-256 baseline manifest generated on `bkup-01` at `/var/lib/rrb/baselines/app-01.sha256` (28,890 bytes, 321 decoy files) | P-6 | Act 0, Act 4 / S3 | (this commit) |
 | E-09 | 2026-12-16T07:01Z | `restic snapshots` shows 27+ clean generations on `prod-01` & `db-01`; `worm-copy.service` + `worm-copy.timer` active via Managed Identity (D-18): `restic check` passed and uploaded 80 blobs + `_meta/logs/*.json` to `strrbhub/worm-backups` | P-2, P-5c | Act 0, Act 1, Act 4 | (this commit) |
@@ -25,7 +38,7 @@ Rule: Each member commits and registers their **own** `[E-xx]` evidence at commi
 | E-16 | _PENDING_ | Dashboard 4-panel screenshot (snapshots, sparkline, MATCH ✓ alert feed, DENIED/restore) | P-5b, P-7 | Act 0–5 | _PENDING_ |
 | E-17 | _PENDING_ | `bkup-01` rebuild drill timing log + `stop-all.sh` deallocation proof | P-6, P-7 | Ops / D4–D5 | _PENDING_ |
 | E-18 | _PENDING_ | Final dry-run timing log + `demo-freeze` tag verification | P-7 | G6 | _PENDING_ |
-| E-19 | _PENDING_ | Frozen `policies/policy.md` + `policies/alert_policy.txt` + golden fixtures + `tools/policy_sync.py --check` (0 drift) | P-5b, P-7 | Act 0 / G0–G1 | _PENDING_ |
+| E-19 | 2026-12-14 (frozen) / 2026-12-16 (this commit) | Frozen `policies/policy.md` (P-1..P-7, STATUS: FROZEN) + `policies/alert_policy.txt` (7 entries, all bodies verbatim from policy.md — byte-identical to M3's live-deployed revision f033d50) + golden fixtures for ALL 7 alert types (`tests/fixtures/alerts/`, policy_text generated via `lib/policy_render.py`) + `tools/policy_sync.py --check` (0 drift, 7 clauses, 14 records) + coverage guard test. Authored by M5 (commits 1588e11/efb2ffd carry pre-rewrite tags [E-01]/[E-02] — see Numbering note; this row is canonical). | P-5b, P-7 | Act 0 / G0–G1 | (this commit) |
 
 ## Traceability Matrix (P-1..P-7)
 
@@ -34,7 +47,7 @@ Fill rows P-1..P-3 on D2, P-4..P-6 on D3, and finalize P-1..P-7 on D4 (included 
 | Policy | Control | Test | Alert | Evidence |
 |--------|---------|------|-------|----------|
 | **P-1** — Backup isolation & credential asymmetry | Pull-only sshfs over port 22; `fw-01` UDR + nftables zone drop; zero prod-initiated flows | `T-P1-udr-transit`, `T-P1-pull-only`, `T-P1-fw-drop` | `P-5a` `fw-drop` | E-01, E-02, E-03, E-14 |
-| **P-2** — Immutability & retention | Azure Blob WORM container (`worm-backups`, 30-day locked retention); append-only restic | `T-P2-worm`, `test_snapshots_schema.py` | `P-5a` `blob-delete-attempt` | E-04, E-05, E-09, E-13 _(pending lock: E-06, E-07)_ |
+| **P-2** — Immutability & retention | Azure Blob WORM container (`worm-backups`, 30-day locked retention); append-only restic | `T-P2-worm`, `test_snapshots_schema.py` | `P-5a` `blob-delete-attempt` | E-04, E-05, E-09, E-13 _(E-06 done 2026-12-16; pending: E-07)_ |
 | **P-3** — Least-privilege backup identity | Scoped backup identity / storage firewall default-deny; chrooted `internal-sftp` read-only pull user, key on `bkup-01` only | `T-P3-leastpriv`, `tools/sas_check.sh` | `P-5a` `credential-abuse` | E-05, E-14 |
 | **P-4** — Privileged access hardening | MFA enforced on all administrative console logins (JIT limitation documented for Azure for Students) | Manual per-member MFA audit | N/A (preventive) | _PENDING (E-10)_ |
 | **P-5a** — Detection thresholds | `mgmt-01` evaluator full-listing diff ≤30 s (>200 files/10 min); fw & Activity Log pollers | `test_evaluator.py`, `test_pollers.py` | `mass-change`, `blob-delete-attempt`, `fw-drop`, `credential-abuse` | E-11, E-13, E-14 |
