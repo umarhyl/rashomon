@@ -27,13 +27,13 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMAS = ROOT / "schemas"
 
 SNAP_HOST = "bkup-01"
-SNAP_REMOTE_DIR = "/var/lib/rrb/snapshots"
+SNAP_REMOTE_DIR = "/snapshots"
 SNAPSHOT_CANDIDATES = {
     "app-01": ("snap-app-01.json", "snap-prod-01.json"),
     "db-01": ("snap-db-01.json",),
 }
 RESTORE_HOST = "restore-01"
-RESTORE_REMOTE = "/var/lib/rrb/restore/restore-latest.jsonl"
+RESTORE_REMOTE = "/restore/restore-latest.jsonl"
 
 HOST_ALIASES = {
     "bkup-01": "rrb-bkup-pull",
@@ -183,7 +183,7 @@ def pull_restore(source, dest_root) -> None:
 class SftpSource:
     """Read-only SFTP fetcher using the pinned mgmt-01 SSH config."""
 
-    def __init__(self, ssh_config: str = "/etc/rrb/dash_ssh_config", timeout: int = 30):
+    def __init__(self, ssh_config: str = "/etc/rrb/dash_ssh_config", timeout: int = 5):
         self.ssh_config = ssh_config
         self.timeout = timeout
 
@@ -195,7 +195,7 @@ class SftpSource:
             try:
                 proc = subprocess.run(
                     [
-                        "sftp", "-F", self.ssh_config, "-T",
+                        "sftp", "-F", self.ssh_config,
                         "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                         "-o", "IdentitiesOnly=yes", "-b", "-", alias,
                     ],

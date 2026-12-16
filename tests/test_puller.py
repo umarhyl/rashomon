@@ -91,9 +91,9 @@ def test_pull_snapshots_maps_prod_repo_name_and_validates(tmp_path):
     from dash.puller import pull_snapshots
 
     files = {
-        ("bkup-01", "/var/lib/rrb/snapshots/snap-prod-01.json"):
+        ("bkup-01", "/snapshots/snap-prod-01.json"):
             (FIX / "snapshots" / "snap-app-01.json").read_bytes(),
-        ("bkup-01", "/var/lib/rrb/snapshots/snap-db-01.json"):
+        ("bkup-01", "/snapshots/snap-db-01.json"):
             (FIX / "snapshots" / "snap-db-01.json").read_bytes(),
     }
     dest = tmp_path / "rrb"
@@ -112,7 +112,7 @@ def test_pull_snapshots_skips_invalid_payload(tmp_path):
     from dash.puller import pull_snapshots
 
     files = {
-        ("bkup-01", "/var/lib/rrb/snapshots/snap-db-01.json"): b'{"schema":"snap/1"}',
+        ("bkup-01", "/snapshots/snap-db-01.json"): b'{"schema":"snap/1"}',
     }
     dest = tmp_path / "rrb"
     pull_snapshots(FakeSource(files), dest)
@@ -129,7 +129,7 @@ def test_pull_restore_stream_validates_records(tmp_path):
         if line.strip()
     ]
     files = {
-        ("restore-01", "/var/lib/rrb/restore/restore-latest.jsonl"):
+        ("restore-01", "/restore/restore-latest.jsonl"):
             raw + b'{"schema":"restore/1","step":"bogus","status":"ok","ts":"2026-12-14T10:00:00Z"}\n',
     }
     dest = tmp_path / "rrb"
@@ -138,3 +138,15 @@ def test_pull_restore_stream_validates_records(tmp_path):
     assert events == expected
     for event in events:
         jsonschema.validate(event, _schema("restore_events.json"))
+
+
+def test_sftp_uses_portable_options(monkeypatch):
+    from dash.puller import SftpSource
+    from types import SimpleNamespace
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(returncode=1)
+    monkeypatch.setattr('dash.puller.subprocess.run', run)
+    assert SftpSource().get('bkup-01', '/snapshots/snap-prod-01.json') is None
+    assert '-T' not in calls[0]
