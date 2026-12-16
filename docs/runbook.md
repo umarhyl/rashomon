@@ -43,7 +43,7 @@ For each of `app-01`, `db-01`, `bkup-01`, and `mgmt-01`, connect from
 3. Run `sudo sshd -t`. Only if it succeeds, run `sudo systemctl reload ssh`;
    retain the current session and verify a second SSH connection before closing it.
 4. On `mgmt-01` only, install Chrony and configure
-   `/etc/chrony/chrony.conf` with `server 168.63.129.16 iburst minpoll 4 maxpoll 10`,
+   `/etc/chrony/chrony.conf` with `refclock PHC /dev/ptp_hyperv poll 3 dpoll -2 offset 0`,
    `driftfile /var/lib/chrony/chrony.drift`, `makestep 1 3`, `rtcsync`,
    `port 0`, and `cmdport 0`; then run
    `sudo systemctl enable --now chrony` and verify `chronyc tracking`.
