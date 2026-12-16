@@ -101,6 +101,14 @@ describe("policy comparison", () => {
 });
 
 describe("four-panel dashboard from fixtures", () => {
+  it("shows honest overview and empty states", () => {
+    const html = renderDashboard({ generated_at: null, snapshots: { sources: [] }, alerts: [], deny: [], restore: { events: [], progress: { status: 'idle' } } });
+    assert.ok(html.includes('data-testid="overview-metrics"'));
+    assert.ok(html.includes('No snapshot caches yet.'));
+    assert.ok(html.includes('No alerts.'));
+    assert.ok(html.includes('No restore stream yet.'));
+    assert.ok(!html.includes('All systems operational'));
+  });
   it("renders all four panels with fixture data", () => {
     const html = renderDashboard(fixtureState());
     for (const id of [

@@ -16,8 +16,8 @@ function SnapshotsPanel({ snapshots }) {
   const sources = snapshots?.sources || [];
   return h(
     "section",
-    { className: "panel", "data-testid": "panel-snapshots" },
-    h("h2", null, "Backup generations"),
+    { className: "panel panel-snapshots", id: "backups", "data-testid": "panel-snapshots" },
+    h("div", { className: "panel-heading" }, h("div", null, h("div", { className: "eyebrow" }, "RECOVERY POINTS"), h("h2", null, "Backup generations")), h("span", { className: "panel-count" }, `${sources.length} sources`)),
     sources.length === 0
       ? h("p", { className: "muted" }, "No snapshot caches yet.")
       : h(
@@ -33,8 +33,8 @@ function SnapshotsPanel({ snapshots }) {
                 h("strong", null, src.vm || src.file),
                 h(
                   "span",
-                  { className: src.fresh ? "badge ok" : "badge warn" },
-                  src.fresh ? "fresh" : "stale"
+                  { className: src.ok && src.fresh ? "badge ok" : "badge warn" },
+                  !src.ok ? "error" : src.fresh ? "fresh" : "stale"
                 )
               ),
               h("div", null, `Generations: ${src.generations}`),
@@ -54,8 +54,8 @@ function ChangeRatePanel({ changeRate }) {
   const available = changeRate?.available === true;
   return h(
     "section",
-    { className: "panel", "data-testid": "panel-change-rate" },
-    h("h2", null, "Live change rate"),
+    { className: "panel panel-change", id: "detection", "data-testid": "panel-change-rate" },
+    h("div", { className: "panel-heading" }, h("div", null, h("div", { className: "eyebrow" }, "DETECTION"), h("h2", null, "Live change rate")), h("span", { className: available ? "badge ok" : "badge neutral" }, available ? "AVAILABLE" : "UNAVAILABLE")),
     available
       ? h(
           "div",
@@ -80,14 +80,14 @@ function ChangeRatePanel({ changeRate }) {
 function AlertsPanel({ alerts }) {
   return h(
     "section",
-    { className: "panel", "data-testid": "panel-alerts" },
-    h("h2", null, "Alert feed"),
+    { className: "panel panel-alerts", id: "alerts", "data-testid": "panel-alerts" },
+    h("div", { className: "panel-heading" }, h("div", null, h("div", { className: "eyebrow" }, "POLICY MONITOR"), h("h2", null, "Alert feed")), h("span", { className: "panel-count" }, `${alerts.length} events`)),
     alerts.length === 0
       ? h("p", { className: "muted" }, "No alerts.")
       : h(
           "ul",
-          { className: "list" },
-          alerts.map((alert, index) => {
+          { className: "list scroll-list", tabIndex: 0, "aria-label": "Alert events" },
+          [...alerts].reverse().map((alert, index) => {
             const match = policyMatches(alert.policy_text, alert.clause_text);
             return h(
               "li",
@@ -137,8 +137,8 @@ function DeniedRestorePanel({ deny, restore }) {
   const events = restore?.events || [];
   return h(
     "section",
-    { className: "panel", "data-testid": "panel-denied-restore" },
-    h("h2", null, "Denied actions & restore progress"),
+    { className: "panel panel-response", id: "response", "data-testid": "panel-denied-restore" },
+    h("div", { className: "panel-heading" }, h("div", null, h("div", { className: "eyebrow" }, "RESPONSE & RECOVERY"), h("h2", null, "Denied actions & restore progress"))),
     h(
       "div",
       { className: "subpanel" },
@@ -147,8 +147,8 @@ function DeniedRestorePanel({ deny, restore }) {
         ? h("p", { className: "muted" }, "No denial rows.")
         : h(
             "ul",
-            { className: "list" },
-            deny.map((row, index) =>
+            { className: "list deny-list", tabIndex: 0, "aria-label": "Denied events" },
+            [...deny].reverse().map((row, index) =>
               h(
                 "li",
                 { key: `${row.ts}-${row.action}-${index}`, className: "card" },
@@ -172,7 +172,7 @@ function DeniedRestorePanel({ deny, restore }) {
         "div",
         { className: "row" },
         h("span", null, "Step: ", h("strong", null, progress.current_step || "idle")),
-        h("span", { className: "badge ok" }, progress.status || "idle")
+        h("span", { className: `badge ${progress.status === "ok" ? "ok" : progress.status === "fail" || progress.status === "aborted" ? "bad" : "neutral"}` }, progress.status || "idle")
       ),
       h(
         "div",
@@ -221,24 +221,45 @@ export function Dashboard({ state }) {
   const alerts = state?.alerts || [];
   const deny = state?.deny || [];
   const restore = state?.restore || { events: [], progress: {} };
-  return h(
-    "main",
-    { className: "dashboard" },
+  const sources = state?.snapshots?.sources || [];
+  const matching = alerts.filter((alert) => policyMatches(alert.policy_text, alert.clause_text)).length;
+  const metrics = [
+    ["BACKUP SOURCES", sources.length, `${sources.filter((source) => source.ok && source.fresh).length} fresh`],
+    ["POLICY MATCHES", alerts.length ? `${matching} / ${alerts.length}` : "—", alerts.length ? "recorded alerts" : "no alerts yet"],
+    ["DENIED EVENTS", deny.length, "recorded attempts"],
+    ["LAST RESTORE", restore.progress?.status === "ok" ? formatElapsed(restore.progress.elapsed_s) : "—", restore.progress?.status === "ok" ? "completed" : (restore.progress?.status || "no restore yet")],
+  ];
+  return h("div", { className: "app-shell" },
+    h("aside", { className: "sidebar" },
+      h("div", { className: "brand" }, h("span", { className: "brand-mark", "aria-hidden": "true" }, "R"), h("div", null, h("strong", null, "RASHOMON"), h("small", null, "BACKUP SECURITY"))),
+      h("div", { className: "nav-label" }, "WORKSPACE"),
+      h("nav", { "aria-label": "Dashboard sections", className: "navigation" },
+        h("a", { href: "#overview", className: "nav-active" }, h("span", { "aria-hidden": "true" }, "▦"), "Overview"),
+        h("a", { href: "#backups" }, h("span", { "aria-hidden": "true" }, "◫"), "Backups"),
+        h("a", { href: "#alerts" }, h("span", { "aria-hidden": "true" }, "◇"), "Alerts"),
+        h("a", { href: "#response" }, h("span", { "aria-hidden": "true" }, "↗"), "Recovery")
+      ),
+      h("div", { className: "sidebar-foot" }, h("span", { className: "status-dot" }), h("div", null, h("strong", null, "Management console"), h("small", null, "Local read-only view")))
+    ),
+    h("main", { className: "dashboard", id: "overview" },
     h(
       "header",
       { className: "topbar" },
       h(
         "div",
         null,
-        h("h1", null, "Rashomon — Ransomware-Ready Backup"),
+        h("div", { className: "breadcrumb" }, "WORKSPACE / ", h("span", null, "OVERVIEW")),
+        h("h1", null, "Security overview"),
         h(
           "p",
           { className: "muted" },
-          "A clean copy survives, and the restore is timed. Local view of /var/lib/rrb."
+          "Backup resilience, detection and recovery in one view."
         )
       ),
-      h("div", { className: "muted" }, `Updated: ${state?.generated_at || "—"}`)
+      h("div", { className: "updated" }, h("span", { className: "status-dot" }), h("div", null, h("strong", null, "LOCAL VIEW"), h("small", null, `Updated: ${state?.generated_at || "—"}`)))
     ),
+    h("section", { className: "overview-metrics", "aria-label": "Overview metrics", "data-testid": "overview-metrics" }, metrics.map(([label, value, detail]) => h("div", { className: "metric", key: label }, h("span", { className: "metric-label" }, label), h("strong", { className: "metric-value" }, value), h("span", { className: "metric-detail" }, detail)))),
+    h("div", { className: "section-title" }, h("div", null, h("div", { className: "eyebrow" }, "LIVE MONITORING"), h("h2", null, "Operational details")), h("span", null, "Refreshes every 5 seconds")),
     h(
       "div",
       { className: "grid" },
@@ -246,8 +267,8 @@ export function Dashboard({ state }) {
       h(ChangeRatePanel, { changeRate: state?.change_rate }),
       h(AlertsPanel, { alerts }),
       h(DeniedRestorePanel, { deny, restore })
-    )
-  );
+    ), h("footer", { className: "footer" }, "RASHOMON  /  RANSOMWARE-READY BACKUP", h("span", null, "READ-ONLY CONSOLE"))
+  ));
 }
 
 export function App() {
