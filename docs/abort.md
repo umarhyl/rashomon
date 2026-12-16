@@ -33,22 +33,36 @@ On 15 December 2026 the app-01 receiver was provisioned with a separate
 restricted account and root-owned forced command. Its key authenticated,
 an unrelated command was rejected, and a temporary marker was created and
 reused in a local fixture. The production marker remained absent. The two
-private keys and verified host keys were also staged on mgmt-01. The bkup-01
-receiver is not provisioned and no end-to-end abort has been attempted.
+private keys and verified host keys were also staged on mgmt-01.
 
-1. M2 and M3 must provision the restricted `rrb-abort` receiver on bkup-01
-   and verify the existing app-01 receiver. Each accepts only the literal SSH request `abort` via the
+1. The app-01 receiver uses the restricted `rrb-abort` account. On bkup-01,
+   a dedicated root SSH key uses a fixed forced command. Each accepts only the literal SSH request `abort` via the
    fixed [receiver](../services/abort_helper/receive.py). Use separate
    identities from listing and backup pulls, with no interactive shell,
    forwarding or PTY. Pre-provision a protected `/srv/agent` on each host.
    The app user must not be able to modify the marker. Only the backup
    receiver needs the narrowly scoped service-control authorization.
-2. M2 must verify the wrapper's `abort_flag` and the service condition
-   both reference the local mirror. The deployed unit was in
-   `/etc/systemd/system` on 15 Dec. A [runtime mask](https://man7.org/linux/man-pages/man1/systemctl.1.html)
-   can be shadowed by a unit there. Resolve the unit placement with M2
-   before G3. The receiver checks for both inactive and masked states.
+2. The wrapper's `abort_flag` and service condition reference the local
+   mirror. On 16 Dec the backup unit was moved from `/etc/systemd/system`
+   to `/usr/local/lib/systemd/system`, with a preserved copy at
+   `/etc/systemd/system/restic-backup.service.rrb-before-mask`. A
+   [runtime mask](https://man7.org/linux/man-pages/man1/systemctl.1.html)
+   can be shadowed by a unit under `/etc`. Rebuild procedures must preserve
+   the new placement. The receiver checks for both inactive and masked states.
    The runtime mask expires on reboot. The marker remains until reviewed.
+   An isolated systemd test confirmed that a unit under `/etc/systemd/system`
+   takes precedence over a runtime mask, while the same unit under
+   `/usr/lib/systemd/system` reports `masked-runtime`. See
+   [test_abort_systemd_layout.py](../tests/test_abort_systemd_layout.py).
+   The isolated test itself did not move the live unit.
+   The backup identity uses a dedicated SSH key with a fixed
+   root-owned receiver command, restricted to mgmt-01 with forwarding and PTY
+   disabled by `restrict`. The receiver accepts only the literal `abort`
+   request and operates on the fixed backup unit and local marker. See
+   [backup-authorized-keys.template](../services/abort_helper/backup-authorized-keys.template).
+   It grants the holder of that private key the ability to stop and mask the
+   backup service. The key and receiver were installed on bkup-01 after
+   explicit approval. An unrelated command was rejected.
 3. M3 must add the [two SSH host blocks](../services/abort_helper/ssh_config)
    to the existing mgmt config, preserving the firewall and listing blocks.
    Pin verified public host keys in `/etc/rrb/abort_known_hosts` and provision
@@ -59,6 +73,20 @@ An unsuccessful request leaves it for the next poll, including after a
 restart. Both endpoints must return success with empty stdout. Repeated
 requests preserve existing markers. No automatic release occurs. Check the
 service journal for delivery results. An alert alone does not prove abort.
+
+On 16 December 2026 a controlled backup-side request produced a local marker
+and an inactive, masked service. A repeated request succeeded with empty
+stdout. A subsequent two-host delivery from the mgmt service identity
+confirmed both receivers, the app marker and the masked backup unit. Both
+repositories had 26 snapshots before and after the delivery. Later on 16 December
+2026, a live alert-driven S1 drill (`tools/cryptlock_lite.py --max-files 250`
+at `06:37:08Z`) fired `mass-change` at `06:37:21.25Z` (13.1 s), automatically
+created `/srv/agent/ABORT` on both `app-01` and `bkup-01`, masked
+`restic-backup.service` (`LoadState=masked`, `ActiveState=inactive`), verified
+wrapper pre-flight exit code `3`, and kept both `prod-01` and `db-01` at 26
+snapshots. The test markers, runtime mask, and temporary script were removed
+and `/srv/pubfiles` was restored; `restic-backup.timer` remained active.
+A live mid-run abort during an active restic write remains outstanding.
 
 During the coordinated drill verify exit code 3 before any repo writes,
 then between batches with no snapshot added to the next repo. Separately

@@ -4,6 +4,7 @@ Host rrb-app-abort
 
 Host rrb-bkup-abort
     HostName 10.12.30.5
+    User root
     IdentityFile ${CREDENTIALS_DIRECTORY}/bkup-abort
 
 Host rrb-app-abort rrb-bkup-abort

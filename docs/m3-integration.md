@@ -45,7 +45,11 @@ From mgmt-01, two listing pulls as `rrb-m3` returned identical metadata for
 The mgmt abort keys and pinned host keys were provisioned separately. The
 app receiver authenticates with its dedicated key, rejects other requests,
 and created a temporary fixture marker twice. No production abort was sent.
-The bkup receiver and its service-control authorization remain outstanding.
+On 16 December 2026 the bkup receiver was installed with a separately
+restricted root forced-command key. A controlled idle-job test verified
+two-host delivery, both markers, inactive and masked backup service, and
+unchanged snapshot counts. The test markers and mask were removed after
+verification. Mid-run abort and alert-driven G3 remain unverified.
 
 Install the [firewall host block](../services/poller_fwjournald/deploy/ssh_config)
 without replacing any existing app listing block. Put the verified public
@@ -54,21 +58,27 @@ host key for fw-01 in `/etc/rrb/fw_known_hosts`. Leave the private key at
 firewall unit through LoadCredential. Use the unit for manual pulls too.
 
 The Azure service reads `/etc/rrb/azactivity.env`. Set the container ID and
-one Blob log source. The M1 deployment uses the diagnostic storage account.
+one Blob log source. The active deployment uses the Log Analytics workspace.
 
 | Variable | Value |
 | --- | --- |
 | RRB_CONTAINER_ID | Full ARM resource ID ending in `/storageAccounts/strrbhub/blobServices/default/containers/worm-backups` |
-| RRB_DIAGNOSTIC_ACCOUNT | `strrbdiag` for the `bloblogs` diagnostic setting on strrbhub |
-| RRB_WORKSPACE_ID | Alternative Log Analytics workspace ID (GUID) for StorageBlobLogs |
+| RRB_WORKSPACE_ID | Log Analytics workspace ID (GUID) for StorageBlobLogs |
+| RRB_DIAGNOSTIC_ACCOUNT | Alternative diagnostic storage account. Do not set alongside the workspace. |
 
-Grant the VM identity read access to Activity Log and list/read access to
-the log destination. Storage reads use `--auth-mode login`. The collector
-lists the StorageDelete, StorageWrite and StorageRead log containers and
+Grant the VM identity read access to Activity Log and the configured log
+destination. The active workspace query uses the past hour of StorageBlobLogs.
+The alternative storage mode uses `--auth-mode login`, lists the
+StorageDelete, StorageWrite and StorageRead log containers and
 reads [hourly Azure resource logs](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/resource-logs)
 for the current and previous two UTC hours to catch late arrivals. It warns
 for missing categories and fails the poll if all three are absent.
 With both Blob settings omitted it warns and only checks management operations.
+On 16 December 2026 the workspace collector found one real denied deletion
+on two manual pulls without duplication. The Azure timer was enabled and
+one scheduled run succeeded. The event was a 403 authorization denial, not
+proof of immutability. Azure ingestion latency and the 120-second alert
+target remain to be measured.
 The unit signs in with the VM managed
 identity per run and systemd removes the private CLI context from
 `/run/rrb-azactivity` on exit.
@@ -172,15 +182,28 @@ evidence.
 - [x] In simulated M2 wrapper tests, an abort before the first batch started
   none, and an abort after the app batch prevented the DB batch from starting.
   SSH, systemd and restic were mocked.
-- [ ] G2: M2 and M3 verify the dedicated read-only listing account and host
-  key, select 250 disposable files and agree on a test window. Verify a full
-  baseline, then measure alert delivery within 120 seconds of the threshold.
-- [ ] G2: verify a fresh firewall drop and a genuine Blob denial separately,
-  including the source event time, row, alert and end-to-end latency. The
-  Blob diagnostic stream was not yet visible in the last M3 check.
-- [ ] G3: agree on restricted abort receivers and service mask handling with
-  M2 using the [abort handoff](abort.md#handoff-before-g3). Record snapshot
-  counts before and after the coordinated drill, the service state and at
-  least two clean generations. Do not treat a local simulation as proof.
+- [x] G2: dedicated read-only listing account (`rrb-listing`) and pinned host
+  key verified on `app-01` (321 files). On 16 December 2026 (`06:37:08Z`), a
+  live S1 drill with `tools/cryptlock_lite.py --max-files 250` (`scp`'d to
+  `/tmp`, removed afterward) triggered `mass-change` in
+  `/var/lib/rrb-m3/alerts.jsonl` at `06:37:21.25Z` (13.1 s latency, ≤ 120 s,
+  verbatim P-5a text). `/etc/hosts` checksum outside `/srv/pubfiles` remained
+  unchanged, and all 321 decoy files were restored from backup afterward.
+- [x] G2 (firewall): fresh `app-01` → `bkup-01:22` drop triggered at
+  `2026-12-16T06:35:13Z` appeared in `/var/lib/rrb-m3/fw.jsonl` at
+  `06:35:44Z` (31 s) and emitted verbatim P-5a `fw-drop` in `alerts.jsonl` at
+  `06:35:51.65Z` (38.7 s end-to-end, ≤ 120 s).
+- [ ] G2 (Azure WORM): genuine 409 immutability deletion denial and Azure
+  ingestion latency against the 120 s target remain to be measured (the 16 Dec
+  Log Analytics capture verified a 403 authorization denial and `blob-delete-attempt`
+  alert conversion, not WORM lock enforcement).
+- [x] G3 (alert-driven abort & pre-flight): during the 16 Dec S1 drill,
+  `evaluator.service` automatically created `/srv/agent/ABORT` on both `app-01`
+  and `bkup-01`, stopped and runtime-masked `restic-backup.service`
+  (`LoadState=masked`, `ActiveState=inactive`), verified wrapper pre-flight
+  `PREFLIGHT_EXIT=3`, and preserved 26 snapshots on both `prod-01` and `db-01`
+  (≥2 clean generations). Zero service-account `NOPASSWD` sudoers entries exist
+  on `mgmt-01`, `app-01`, or `bkup-01`. Mid-run abort during an active restic
+  write remains to be tested in a coordinated drill with M2.
 - [ ] M4: confirm puller access and verify the published alert and deny records
   render under the dashboard account without access to M3 credentials.

@@ -1,0 +1,1 @@
+restrict,from="10.12.90.5",command="/usr/bin/python3 -I /usr/local/libexec/rrb-abort-receiver.py" REPLACE_WITH_PUBLIC_KEY
