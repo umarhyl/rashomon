@@ -54,21 +54,27 @@ host key for fw-01 in `/etc/rrb/fw_known_hosts`. Leave the private key at
 firewall unit through LoadCredential. Use the unit for manual pulls too.
 
 The Azure service reads `/etc/rrb/azactivity.env`. Set the container ID and
-one Blob log source. The M1 deployment uses the diagnostic storage account.
+one Blob log source. The active deployment uses the Log Analytics workspace.
 
 | Variable | Value |
 | --- | --- |
 | RRB_CONTAINER_ID | Full ARM resource ID ending in `/storageAccounts/strrbhub/blobServices/default/containers/worm-backups` |
-| RRB_DIAGNOSTIC_ACCOUNT | `strrbdiag` for the `bloblogs` diagnostic setting on strrbhub |
-| RRB_WORKSPACE_ID | Alternative Log Analytics workspace ID (GUID) for StorageBlobLogs |
+| RRB_WORKSPACE_ID | Log Analytics workspace ID (GUID) for StorageBlobLogs |
+| RRB_DIAGNOSTIC_ACCOUNT | Alternative diagnostic storage account. Do not set alongside the workspace. |
 
-Grant the VM identity read access to Activity Log and list/read access to
-the log destination. Storage reads use `--auth-mode login`. The collector
-lists the StorageDelete, StorageWrite and StorageRead log containers and
+Grant the VM identity read access to Activity Log and the configured log
+destination. The active workspace query uses the past hour of StorageBlobLogs.
+The alternative storage mode uses `--auth-mode login`, lists the
+StorageDelete, StorageWrite and StorageRead log containers and
 reads [hourly Azure resource logs](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/resource-logs)
 for the current and previous two UTC hours to catch late arrivals. It warns
 for missing categories and fails the poll if all three are absent.
 With both Blob settings omitted it warns and only checks management operations.
+On 16 December 2026 the workspace collector found one real denied deletion
+on two manual pulls without duplication. The Azure timer was enabled and
+one scheduled run succeeded. The event was a 403 authorization denial, not
+proof of immutability. Azure ingestion latency and the 120-second alert
+target remain to be measured.
 The unit signs in with the VM managed
 identity per run and systemd removes the private CLI context from
 `/run/rrb-azactivity` on exit.
