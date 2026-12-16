@@ -1,4 +1,4 @@
-# /etc/systemd/system/restic-backup.service
+# /usr/local/lib/systemd/system/restic-backup.service
 # M2 (P-1/P-2/P-5c). Abort-gated; no destructive restic subcommands.
 # Runs as root due to /etc/restic/*.pwd being root:0400 (see m2_open_items.md
 # for LoadCredential alternative). Hardening limits blast radius.

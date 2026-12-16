@@ -40,6 +40,14 @@ def test_evaluator_uses_separate_abort_credentials():
     assert "UserKnownHostsFile /etc/rrb/abort_known_hosts" in config
 
 
+def test_backup_abort_key_has_fixed_root_command():
+    config = Path("services/abort_helper/ssh_config").read_text()
+    backup = config.split("Host rrb-bkup-abort\n", 1)[1].split("\nHost ", 1)[0]
+    assert "User root" in backup
+    key = Path("services/abort_helper/backup-authorized-keys.template").read_text()
+    assert 'restrict,from="10.12.90.5",command="/usr/bin/python3 -I /usr/local/libexec/rrb-abort-receiver.py"' in key
+
+
 def test_evaluator_listing_uses_separate_credential_and_pinned_host():
     service = Path("services/units/evaluator.service").read_text()
     config = Path("services/evaluator/ssh_config").read_text()

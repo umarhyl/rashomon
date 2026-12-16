@@ -74,7 +74,8 @@ for b in cfg.get('batches', []):
         print(f"repo initialized: {repo}")
 PY
 
-# timers/units (assume unit files installed under /etc/systemd/system)
+# The backup service belongs under /usr/local/lib/systemd/system so a runtime
+# mask takes precedence. Other unit files can remain under /etc/systemd/system.
 systemctl daemon-reload
 systemctl enable --now restic-backup.timer snapshots-cache.timer || true
 echo "timers enabled (worm-copy.timer enable after WORM is locked)"

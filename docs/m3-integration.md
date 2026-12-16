@@ -45,7 +45,11 @@ From mgmt-01, two listing pulls as `rrb-m3` returned identical metadata for
 The mgmt abort keys and pinned host keys were provisioned separately. The
 app receiver authenticates with its dedicated key, rejects other requests,
 and created a temporary fixture marker twice. No production abort was sent.
-The bkup receiver and its service-control authorization remain outstanding.
+On 16 December 2026 the bkup receiver was installed with a separately
+restricted root forced-command key. A controlled idle-job test verified
+two-host delivery, both markers, inactive and masked backup service, and
+unchanged snapshot counts. The test markers and mask were removed after
+verification. Mid-run abort and alert-driven G3 remain unverified.
 
 Install the [firewall host block](../services/poller_fwjournald/deploy/ssh_config)
 without replacing any existing app listing block. Put the verified public
