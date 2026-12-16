@@ -15,3 +15,4 @@ Format: one row per artifact. Fill at commit time — never retro-fitted on D6.
 - Every claim sentence in report sections 4–8 carries an [E-xx] tag.
 - Each member tags their OWN evidence; M5 only assembles.
 - Evidence = committed artifact + commit hash in this register.
+| E-15 | 2026-12-16T07:49Z | 🔒 WORM LOCK CEREMONY: worm-backups flipped Unlocked→Locked (30d, etag 8df592853d01561→8df5b493fc093e4) via az storage container immutability-policy lock, witnessed live by M3 (@umarhyl, project manager) viewing M1's monitor directly. Teeth proven: policy-shorten rejected (ContainerImmutabilityPolicyFailure); full-rights identity delete of db-01/config DENIED 409 BlobImmutableDueToPolicy (RequestId 07a07fee, 07:52:35Z); post-lock worm-copy run SUCCEEDED (status 0, meta logs 07:53/07:54); the 409 denial queryable in rrb-la Log Analytics. Container immutable until 2027-01-15. | P-2 | Act 2 / S2 | (this commit) |
