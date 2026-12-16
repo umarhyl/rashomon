@@ -1,0 +1,26 @@
+# /etc/systemd/system/puller.service
+# M4: ingest M3 spools + pull snapshot/restore caches into /var/lib/rrb.
+[Unit]
+Description=Rashomon dashboard puller on mgmt-01
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=dashsvc
+Group=dashsvc
+SupplementaryGroups=rrb-m3
+WorkingDirectory=/opt/rrb-m4
+ExecStart=/opt/rrb-m4/.venv/bin/python -m dash.puller
+Environment=RRB_M3_DIR=/var/lib/rrb-m3
+Environment=RRB_DATA_ROOT=/var/lib/rrb
+StateDirectory=rrb
+StateDirectoryMode=0750
+UMask=0027
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadOnlyPaths=/opt/rrb-m4 /var/lib/rrb-m3
+ReadWritePaths=/var/lib/rrb
+TimeoutStartSec=25s
