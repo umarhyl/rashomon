@@ -1,0 +1,21 @@
+{
+  "schema": "snap/1",
+  "ok": true,
+  "error": null,
+  "vm": "db-01",
+  "snapshots": [
+    {
+      "id": "11223344",
+      "time": "2026-12-13T10:05:00Z",
+      "tag": "scheduled-clean",
+      "paths": ["/mnt/pull/db-01/var/backups/db"]
+    },
+    {
+      "id": "55667788",
+      "time": "2026-12-14T09:05:00Z",
+      "tag": "act0-baseline",
+      "paths": ["/mnt/pull/db-01/var/backups/db"]
+    }
+  ],
+  "generations": 2
+}

@@ -1,6 +1,6 @@
 # Security Policy — RRB (Ransomware-Ready Backup)
 
-STATUS: **DRAFT for D0 sign-off — must be frozen before any Azure resource is built.**
+STATUS: **FROZEN (D0 sign-off) — do not edit after D0 sign-off.**
 Every alert's title embeds its policy ID; alert body text is rendered from this
 file verbatim via `lib/policy_render.py` (`tools/policy_sync.py --check` = 0 drift).
 

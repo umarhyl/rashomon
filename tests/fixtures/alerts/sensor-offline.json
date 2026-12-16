@@ -1,0 +1,16 @@
+{
+  "schema": "alert/1",
+  "type": "sensor-offline",
+  "vm": "app-01",
+  "watched_tree": "/srv/pubfiles",
+  "detected_at": "2026-12-14T10:06:00Z",
+  "window_s": 60,
+  "file_count": 0,
+  "trigger": "heartbeat_timeout>30s",
+  "policy_ref": "P-5c",
+  "policy_text": "On a tripped mass-change threshold the affected backup job SHALL abort and quarantine, with at least 2 clean generations retained; loss of the on-host sensor (heartbeat or poll continuity) SHALL be treated as a detection event of equal weight.",
+  "action": "abort+quarantine",
+  "event_count": 1,
+  "cooldown_until": "2026-12-14T10:16:00Z",
+  "entropy_sample": null
+}

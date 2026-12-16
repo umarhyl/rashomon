@@ -1,0 +1,13 @@
+{"schema":"restore/1","step":"verify-generations","status":"start","ts":"2026-12-14T10:15:00Z","detail":"Checking locked WORM copy generations"}
+{"schema":"restore/1","step":"verify-generations","status":"ok","ts":"2026-12-14T10:15:18Z","detail":"2 clean generations confirmed"}
+{"schema":"restore/1","step":"select","status":"ok","ts":"2026-12-14T10:15:25Z","detail":"Selected clean snapshot e5f6a7b8 (act0-baseline)"}
+{"schema":"restore/1","step":"azcopy-download","status":"start","ts":"2026-12-14T10:15:30Z","detail":"Downloading from worm-backups via fresh sp=rl SAS"}
+{"schema":"restore/1","step":"azcopy-download","status":"ok","ts":"2026-12-14T10:19:45Z","detail":"Downloaded 1.2 GB from locked copy"}
+{"schema":"restore/1","step":"restic-restore","status":"start","ts":"2026-12-14T10:19:50Z","detail":"Restoring snapshot e5f6a7b8 to /srv/restore-target"}
+{"schema":"restore/1","step":"restic-restore","status":"ok","ts":"2026-12-14T10:24:10Z","detail":"Restored 500 files to clean isolated restore VM"}
+{"schema":"restore/1","step":"verify","status":"start","ts":"2026-12-14T10:24:15Z","detail":"Comparing SHA-256 checksums against Act-0 baseline"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-14T10:24:45Z","files_done":125,"files_total":500,"detail":"25% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-14T10:25:30Z","files_done":350,"files_total":500,"detail":"70% verified"}
+{"schema":"restore/1","step":"verify","status":"progress","ts":"2026-12-14T10:26:10Z","files_done":500,"files_total":500,"detail":"100% verified"}
+{"schema":"restore/1","step":"verify","status":"ok","ts":"2026-12-14T10:26:12Z","files_done":500,"files_total":500,"detail":"500/500 checksums matched (100%)"}
+{"schema":"restore/1","step":"report","status":"ok","ts":"2026-12-14T10:26:15Z","detail":"RTO 11m15s (target <=30m), 100% verified"}

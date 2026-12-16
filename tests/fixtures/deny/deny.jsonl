@@ -1,0 +1,3 @@
+{"schema":"deny/1","source":"activity-log","ts":"2026-12-14T10:08:25Z","card":"S2","src":"backup-copy-sas","dst":"worm-backups/restic/prod-01/config","action":"DeleteBlob","result":"DENIED","detail":"BlobImmutabilityPolicyProtected (HTTP 409)"}
+{"schema":"deny/1","source":"fw","ts":"2026-12-14T10:11:02Z","card":"S4","src":"10.11.1.4","dst":"10.11.2.4:22","action":"TCP_SYN_PROD_TO_BKUP","result":"DENIED","detail":"nftables DROP_PROD_TO_BKUP IN=eth0 SRC=10.11.1.4 DST=10.11.2.4 DPT=22"}
+{"schema":"deny/1","source":"activity-log","ts":"2026-12-14T10:12:38Z","card":"S4","src":"backup-copy-sas (sp=c)","dst":"worm-backups/restic/prod-01","action":"ListBlobs","result":"DENIED","detail":"AuthorizationPermissionMismatch (HTTP 403)"}

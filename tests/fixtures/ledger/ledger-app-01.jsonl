@@ -1,0 +1,5 @@
+{"ts":"2026-12-14T09:56:00Z","vm":"app-01","tree":"/srv/pubfiles","op":"modify","path":"/srv/pubfiles/doc-001.txt","count_10m":3}
+{"ts":"2026-12-14T10:00:00Z","vm":"app-01","tree":"/srv/pubfiles","op":"modify","path":"/srv/pubfiles/doc-002.txt","count_10m":5}
+{"ts":"2026-12-14T10:04:30Z","vm":"app-01","tree":"/srv/pubfiles","op":"rename","path":"/srv/pubfiles/file-001.cryptlock","count_10m":85}
+{"ts":"2026-12-14T10:05:00Z","vm":"app-01","tree":"/srv/pubfiles","op":"rename","path":"/srv/pubfiles/file-201.cryptlock","count_10m":205}
+{"ts":"2026-12-14T10:05:10Z","vm":"app-01","tree":"/srv/pubfiles","op":"rename","path":"/srv/pubfiles/file-264.cryptlock","count_10m":264}
