@@ -213,7 +213,7 @@ with `python3 tools/baseline_manifest.py verify --root <target>/mnt/pull/<vm>
 
 Record UTC start/end times, selected Blob version manifest hash, snapshot IDs,
 restic checks, exact checksum counts, RTO, and redacted output in
-`evidence/E-15-bkup-rebuild-drill.md`. This file is a template, not proof;
+`evidence/E-17-bkup-rebuild-drill.md`. This file is a template, not proof;
 register the completed artifact in `evidence/E-REGISTER.md` with `P-6` and the
 actual evidence commit hash only after the drill passes. A passing drill must
 finish within 30 minutes.

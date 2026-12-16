@@ -1,4 +1,4 @@
-# E-15 — bkup-01 rebuild drill evidence
+# E-17 — bkup-01 rebuild drill evidence
 
 **Status: NOT RUN — this is a template, not P-6 evidence.**
 Do not register it as completed until the drill output is captured, reviewed,
