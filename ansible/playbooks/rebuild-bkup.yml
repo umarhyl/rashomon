@@ -1,0 +1,388 @@
+---
+- name: Rebuild bkup-01 repositories from explicitly selected immutable blob versions
+  hosts: backup
+  become: true
+  serial: 1
+  vars:
+    rrb_rebuild_approved: false
+    rrb_worm_lock_confirmed: false
+    rrb_worm_container_url: ""
+    rrb_blob_versions: []
+    rrb_restic_password_prod: ""
+    rrb_restic_password_db: ""
+    rrb_restic_snapshot_prod: ""
+    rrb_restic_snapshot_db: ""
+    rrb_baseline_app_path: ""
+    rrb_baseline_db_path: ""
+    rrb_rebuild_workdir: /var/tmp/rrb-rebuild
+    rrb_restore_root: /var/tmp/rrb-rebuild-verify
+  pre_tasks:
+    - name: Require explicit approval and all external recovery inputs
+      ansible.builtin.assert:
+        that:
+          - rrb_rebuild_approved | bool
+          - rrb_worm_lock_confirmed | bool
+          - rrb_worm_container_url is match('^https://[^?]+/[^?]+$')
+          - rrb_blob_versions | length > 0
+          - rrb_restic_password_prod | length > 0
+          - rrb_restic_password_db | length > 0
+          - rrb_restic_snapshot_prod is match('^[0-9a-f]{64}$')
+          - rrb_restic_snapshot_db is match('^[0-9a-f]{64}$')
+          - rrb_baseline_app_path is match('^/')
+          - rrb_baseline_db_path is match('^/')
+        fail_msg: "Confirm the locked WORM policy and supply approval, URL, selected versions, escrow passwords, snapshot IDs, and anchored baselines."
+      no_log: true
+
+    - name: Validate every selected repository blob and immutable version ID
+      ansible.builtin.assert:
+        that:
+          - item.name is match('^(prod-01|db-01)/[A-Za-z0-9._/-]+$')
+          - "'..' not in item.name.split('/')"
+          - item.version_id is match('^[A-Za-z0-9._:-]+$')
+        fail_msg: "Blob names must be safe repo-relative paths and version IDs must be explicit."
+      loop: "{{ rrb_blob_versions }}"
+
+    - name: Require one selected version per blob and entries for both repos
+      ansible.builtin.assert:
+        that:
+          - (rrb_blob_versions | map(attribute='name') | list | unique | length) == (rrb_blob_versions | length)
+          - (rrb_blob_versions | map(attribute='name') | select('match', '^prod-01/') | list | length) > 0
+          - (rrb_blob_versions | map(attribute='name') | select('match', '^db-01/') | list | length) > 0
+        fail_msg: "The external version manifest must select exactly one version for each blob in both repositories."
+
+    - name: Inspect the anchored app baseline on the controller
+      ansible.builtin.stat:
+        path: "{{ rrb_baseline_app_path }}"
+      delegate_to: localhost
+      become: false
+      register: rrb_app_baseline_stat
+
+    - name: Inspect the anchored database baseline on the controller
+      ansible.builtin.stat:
+        path: "{{ rrb_baseline_db_path }}"
+      delegate_to: localhost
+      become: false
+      register: rrb_db_baseline_stat
+
+    - name: Require non-empty anchored baselines
+      ansible.builtin.assert:
+        that:
+          - rrb_app_baseline_stat.stat.exists
+          - rrb_app_baseline_stat.stat.isreg
+          - rrb_app_baseline_stat.stat.size > 0
+          - rrb_db_baseline_stat.stat.exists
+          - rrb_db_baseline_stat.stat.isreg
+          - rrb_db_baseline_stat.stat.size > 0
+        fail_msg: "Both off-machine checksum baselines must exist and be non-empty."
+
+    - name: Inspect the app restore verification directory
+      ansible.builtin.stat:
+        path: "{{ rrb_restore_root }}/app-01"
+      register: rrb_app_restore_stat
+
+    - name: Inspect the database restore verification directory
+      ansible.builtin.stat:
+        path: "{{ rrb_restore_root }}/db-01"
+      register: rrb_db_restore_stat
+
+    - name: Inspect files already present in the app restore directory
+      ansible.builtin.find:
+        paths: "{{ rrb_restore_root }}/app-01"
+        recurse: true
+        file_type: file
+      register: rrb_app_restore_files
+      when:
+        - rrb_app_restore_stat.stat.exists
+        - rrb_app_restore_stat.stat.isdir
+
+    - name: Inspect files already present in the database restore directory
+      ansible.builtin.find:
+        paths: "{{ rrb_restore_root }}/db-01"
+        recurse: true
+        file_type: file
+      register: rrb_db_restore_files
+      when:
+        - rrb_db_restore_stat.stat.exists
+        - rrb_db_restore_stat.stat.isdir
+
+    - name: Confirm the destination is fresh or empty
+      ansible.builtin.stat:
+        path: /srv/restic
+      register: rrb_restic_root_stat
+
+    - name: Inspect any existing destination files
+      ansible.builtin.find:
+        paths: /srv/restic
+        recurse: true
+        file_type: file
+      register: rrb_existing_repo_files
+      when:
+        - rrb_restic_root_stat.stat.exists
+        - rrb_restic_root_stat.stat.isdir
+
+    - name: Refuse to overwrite any existing repository data
+      ansible.builtin.assert:
+        that:
+          - not rrb_restic_root_stat.stat.exists or rrb_restic_root_stat.stat.isdir
+          - not rrb_restic_root_stat.stat.exists or (rrb_existing_repo_files.matched | default(0) == 0) or
+            ((rrb_app_restore_files.matched | default(0) > 0) and
+             (rrb_db_restore_files.matched | default(0) > 0))
+          - not rrb_app_restore_stat.stat.exists or rrb_app_restore_stat.stat.isdir
+          - not rrb_db_restore_stat.stat.exists or rrb_db_restore_stat.stat.isdir
+        fail_msg: "Existing repos are accepted only with both completed restore trees; partial state is never overwritten."
+
+  tasks:
+    - name: Install pinned backup packages
+      ansible.builtin.apt:
+        name: "{{ rrb_bkup_packages }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Hold the pinned restic package
+      ansible.builtin.dpkg_selections:
+        name: restic
+        selection: hold
+
+    - name: Download the pinned AzCopy release
+      ansible.builtin.get_url:
+        url: "{{ rrb_azcopy_url }}"
+        dest: "/var/tmp/azcopy_linux_amd64_{{ rrb_azcopy_version }}.tar.gz"
+        checksum: "sha256:{{ rrb_azcopy_sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Extract the pinned AzCopy release
+      ansible.builtin.unarchive:
+        src: "/var/tmp/azcopy_linux_amd64_{{ rrb_azcopy_version }}.tar.gz"
+        dest: /opt
+        remote_src: true
+        creates: "/opt/azcopy_linux_amd64_{{ rrb_azcopy_version }}/azcopy"
+      when: not ansible_check_mode
+
+    - name: Install the pinned AzCopy executable
+      ansible.builtin.copy:
+        src: "/opt/azcopy_linux_amd64_{{ rrb_azcopy_version }}/azcopy"
+        dest: /usr/local/bin/azcopy
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      when: not ansible_check_mode
+
+    - name: Verify the AzCopy release
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/azcopy
+          - --version
+      register: rrb_azcopy_version_check
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+    - name: Require the pinned AzCopy release
+      ansible.builtin.assert:
+        that:
+          - rrb_azcopy_version in rrb_azcopy_version_check.stdout
+        fail_msg: "Installed AzCopy version does not match the runtime manifest."
+      when: not ansible_check_mode
+
+    - name: Create the isolated rebuild directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop:
+        - { path: /srv/restic, mode: "0700" }
+        - { path: /etc/restic, mode: "0700" }
+        - { path: /var/lib/rrb/baselines, mode: "0700" }
+        - { path: /usr/local/libexec, mode: "0755" }
+        - { path: "{{ rrb_rebuild_workdir }}", mode: "0700" }
+        - { path: "{{ rrb_restore_root }}", mode: "0700" }
+
+    - name: Install escrowed restic passwords without displaying or overwriting them
+      ansible.builtin.copy:
+        dest: "{{ item.path }}"
+        content: "{{ item.password }}"
+        owner: root
+        group: root
+        mode: "0400"
+        force: false
+      loop:
+        - { path: /etc/restic/prod-01.pwd, password: "{{ rrb_restic_password_prod }}" }
+        - { path: /etc/restic/db-01.pwd, password: "{{ rrb_restic_password_db }}" }
+      no_log: true
+      when: not ansible_check_mode
+
+    - name: Copy the anchored checksum baselines from the controller
+      ansible.builtin.copy:
+        src: "{{ item.source }}"
+        dest: "{{ item.destination }}"
+        owner: root
+        group: root
+        mode: "0640"
+        force: false
+      loop:
+        - { source: "{{ rrb_baseline_app_path }}", destination: /var/lib/rrb/baselines/app-01.sha256 }
+        - { source: "{{ rrb_baseline_db_path }}", destination: /var/lib/rrb/baselines/db-01.sha256 }
+      when: not ansible_check_mode
+
+    - name: Install the existing baseline verifier
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../tools/baseline_manifest.py"
+        dest: /usr/local/libexec/rrb-baseline-manifest.py
+        owner: root
+        group: root
+        mode: "0755"
+      when: not ansible_check_mode
+
+    - name: Create a directory for each selected version download
+      ansible.builtin.file:
+        path: "{{ rrb_rebuild_workdir }}/versions/{{ blob_index }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop: "{{ rrb_blob_versions }}"
+      loop_control:
+        index_var: blob_index
+      when:
+        - (rrb_existing_repo_files.matched | default(0)) == 0
+        - not ansible_check_mode
+
+    - name: Write one explicit version ID for each blob download
+      ansible.builtin.copy:
+        dest: "{{ rrb_rebuild_workdir }}/versions/{{ blob_index }}.txt"
+        content: "{{ item.version_id }}\n"
+        owner: root
+        group: root
+        mode: "0600"
+      loop: "{{ rrb_blob_versions }}"
+      loop_control:
+        index_var: blob_index
+      when:
+        - (rrb_existing_repo_files.matched | default(0)) == 0
+        - not ansible_check_mode
+
+    - name: Download each selected immutable blob version with the bkup managed identity
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/azcopy
+          - copy
+          - "{{ rrb_worm_container_url | regex_replace('/+$', '') }}/{{ item.name }}"
+          - "{{ rrb_rebuild_workdir }}/versions/{{ blob_index }}"
+          - "--list-of-versions={{ rrb_rebuild_workdir }}/versions/{{ blob_index }}.txt"
+      environment:
+        AZCOPY_AUTO_LOGIN_TYPE: MSI
+        AZCOPY_JOB_PLAN_LOCATION: "{{ rrb_rebuild_workdir }}/azcopy-plan"
+        AZCOPY_LOG_LOCATION: "{{ rrb_rebuild_workdir }}/azcopy-log"
+      loop: "{{ rrb_blob_versions }}"
+      loop_control:
+        index_var: blob_index
+      when:
+        - (rrb_existing_repo_files.matched | default(0)) == 0
+        - not ansible_check_mode
+
+    - name: Create repository subdirectories for selected blobs
+      ansible.builtin.file:
+        path: "/srv/restic/{{ item.name | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop: "{{ rrb_blob_versions }}"
+      when:
+        - (rrb_existing_repo_files.matched | default(0)) == 0
+        - not ansible_check_mode
+
+    - name: Restore each selected blob version to its original repository path
+      ansible.builtin.copy:
+        src: "{{ rrb_rebuild_workdir }}/versions/{{ blob_index }}/{{ item.version_id | replace(':', '-') }}-{{ item.name | basename }}"
+        dest: "/srv/restic/{{ item.name }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0600"
+      loop: "{{ rrb_blob_versions }}"
+      loop_control:
+        index_var: blob_index
+      when:
+        - (rrb_existing_repo_files.matched | default(0)) == 0
+        - not ansible_check_mode
+
+    - name: Verify the reconstructed restic repositories
+      ansible.builtin.command:
+        argv:
+          - restic
+          - -r
+          - "{{ item.repo }}"
+          - --password-file
+          - "{{ item.password_file }}"
+          - check
+      loop:
+        - { repo: /srv/restic/prod-01, password_file: /etc/restic/prod-01.pwd }
+        - { repo: /srv/restic/db-01, password_file: /etc/restic/db-01.pwd }
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Restore the explicitly selected app-01 snapshot into an empty verification tree
+      ansible.builtin.command:
+        argv:
+          - restic
+          - -r
+          - /srv/restic/prod-01
+          - --password-file
+          - /etc/restic/prod-01.pwd
+          - restore
+          - "{{ rrb_restic_snapshot_prod }}"
+          - --target
+          - "{{ rrb_restore_root }}/app-01"
+      when:
+        - not ansible_check_mode
+        - (rrb_app_restore_files.matched | default(0)) == 0
+
+    - name: Restore the explicitly selected db-01 snapshot into an empty verification tree
+      ansible.builtin.command:
+        argv:
+          - restic
+          - -r
+          - /srv/restic/db-01
+          - --password-file
+          - /etc/restic/db-01.pwd
+          - restore
+          - "{{ rrb_restic_snapshot_db }}"
+          - --target
+          - "{{ rrb_restore_root }}/db-01"
+      when:
+        - not ansible_check_mode
+        - (rrb_db_restore_files.matched | default(0)) == 0
+
+    - name: Verify every app-01 file against its anchored baseline
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - /usr/local/libexec/rrb-baseline-manifest.py
+          - verify
+          - --root
+          - "{{ rrb_restore_root }}/app-01/mnt/pull/app-01"
+          - --manifest
+          - /var/lib/rrb/baselines/app-01.sha256
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Verify every db-01 file against its anchored baseline
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - /usr/local/libexec/rrb-baseline-manifest.py
+          - verify
+          - --root
+          - "{{ rrb_restore_root }}/db-01/mnt/pull/db-01"
+          - --manifest
+          - /var/lib/rrb/baselines/db-01.sha256
+      changed_when: false
+      when: not ansible_check_mode

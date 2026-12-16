@@ -1,0 +1,444 @@
+---
+- name: Prepare bkup-01 packages, source, and pull identity
+  hosts: backup
+  become: true
+  vars:
+    rrb_app_watch_dir: /srv/pubfiles
+    rrb_db_dumps_dir: "{{ lookup('ansible.builtin.env', 'RRB_DB_DUMPS_DIR') }}"
+  tasks:
+    - name: Require the manifest platform and the DB watched-tree path
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution == "Ubuntu"
+          - ansible_distribution_version == "24.04"
+          - rrb_db_dumps_dir is match('^/[A-Za-z0-9_./-]+$')
+          - "'..' not in rrb_db_dumps_dir.split('/')"
+        fail_msg: "Require Ubuntu 24.04 and an absolute RRB_DB_DUMPS_DIR without traversal."
+
+    - name: Install pinned backup packages
+      ansible.builtin.apt:
+        name: "{{ rrb_bkup_packages }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Hold the pinned restic package
+      ansible.builtin.dpkg_selections:
+        name: restic
+        selection: hold
+
+    - name: Download the pinned AzCopy release
+      ansible.builtin.get_url:
+        url: "{{ rrb_azcopy_url }}"
+        dest: "/var/tmp/azcopy_linux_amd64_{{ rrb_azcopy_version }}.tar.gz"
+        checksum: "sha256:{{ rrb_azcopy_sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Extract the pinned AzCopy release
+      ansible.builtin.unarchive:
+        src: "/var/tmp/azcopy_linux_amd64_{{ rrb_azcopy_version }}.tar.gz"
+        dest: /opt
+        remote_src: true
+        creates: "/opt/azcopy_linux_amd64_{{ rrb_azcopy_version }}/azcopy"
+      when: not ansible_check_mode
+
+    - name: Install the pinned AzCopy executable
+      ansible.builtin.copy:
+        src: "/opt/azcopy_linux_amd64_{{ rrb_azcopy_version }}/azcopy"
+        dest: /usr/local/bin/azcopy
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      when: not ansible_check_mode
+
+    - name: Verify the AzCopy release
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/azcopy
+          - --version
+      register: rrb_azcopy_version_check
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+    - name: Require the pinned AzCopy release
+      ansible.builtin.assert:
+        that:
+          - rrb_azcopy_version in rrb_azcopy_version_check.stdout
+        fail_msg: "Installed AzCopy version does not match the runtime manifest."
+      when: not ansible_check_mode
+
+    - name: Create protected backup directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /etc/rrb/keys, mode: "0700" }
+        - { path: /etc/rrb/pull, mode: "0755" }
+        - { path: /etc/restic, mode: "0700" }
+        - { path: /srv/restic, mode: "0700" }
+        - { path: /mnt/pull/app-01, mode: "0755" }
+        - { path: /mnt/pull/db-01, mode: "0755" }
+        - { path: /var/log/rrb, mode: "0750" }
+        - { path: /var/lib/rrb/snapshots, mode: "0750" }
+
+    - name: Install the restic wrapper source tree
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../services/restic_wrapper/"
+        dest: /opt/rashomon/services/restic_wrapper/
+        owner: root
+        group: root
+        mode: preserve
+      when: not ansible_check_mode
+
+    - name: Install the example wrapper configuration only when absent
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../services/restic_wrapper/deploy/restic-wrapper.conf.example"
+        dest: /etc/rrb/restic-wrapper.conf
+        owner: root
+        group: root
+        mode: "0640"
+        force: false
+      when: not ansible_check_mode
+
+    - name: Inspect the existing pull-key pair
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/rrb/keys/sftp_pull_ed25519
+        - /etc/rrb/keys/sftp_pull_ed25519.pub
+      register: rrb_pull_key_stats
+
+    - name: Refuse to replace an incomplete pull-key pair
+      ansible.builtin.assert:
+        that:
+          - rrb_pull_key_stats.results[0].stat.exists == rrb_pull_key_stats.results[1].stat.exists
+        fail_msg: "The SFTP pull key pair is incomplete; recover it from escrow before continuing."
+
+    - name: Generate the pull key on bkup-01 if absent
+      ansible.builtin.command:
+        argv:
+          - ssh-keygen
+          - -q
+          - -t
+          - ed25519
+          - -N
+          - ""
+          - -C
+          - sftp-pull@bkup-01
+          - -f
+          - /etc/rrb/keys/sftp_pull_ed25519
+        creates: /etc/rrb/keys/sftp_pull_ed25519
+
+    - name: Set pull-key permissions
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /etc/rrb/keys/sftp_pull_ed25519, mode: "0600" }
+        - { path: /etc/rrb/keys/sftp_pull_ed25519.pub, mode: "0644" }
+
+    - name: Read the public half for remote authorized_keys
+      ansible.builtin.slurp:
+        src: /etc/rrb/keys/sftp_pull_ed25519.pub
+      register: rrb_pull_public_key_file
+      when: not ansible_check_mode
+
+    - name: Publish the non-secret pull public key as a host fact
+      ansible.builtin.set_fact:
+        rrb_sftp_public_key: "{{ rrb_pull_public_key_file.content | b64decode | trim }}"
+      when: not ansible_check_mode
+
+- name: Configure restricted SFTP accounts on production hosts
+  hosts: prod
+  become: true
+  serial: 1
+  vars:
+    rrb_sftp_source_dir: >-
+      {{ '/srv/pubfiles' if inventory_hostname == 'app-01'
+         else lookup('ansible.builtin.env', 'RRB_DB_DUMPS_DIR') }}
+    rrb_sftp_mount_name: "{{ rrb_sftp_source_dir | regex_replace('/+$', '') | basename }}"
+    rrb_sftp_mount_path: "/srv/sftp/{{ rrb_sftp_mount_name }}"
+  tasks:
+    - name: Validate the source tree and backup public key
+      ansible.builtin.assert:
+        that:
+          - rrb_sftp_source_dir is match('^/[A-Za-z0-9_./-]+$')
+          - "'..' not in rrb_sftp_source_dir.split('/')"
+          - hostvars['bkup-01'].rrb_sftp_public_key is defined or ansible_check_mode
+        fail_msg: "Set RRB_DB_DUMPS_DIR and complete the bkup-01 key setup before configuring SFTP."
+
+    - name: Inspect the watched source directory
+      ansible.builtin.stat:
+        path: "{{ rrb_sftp_source_dir }}"
+      register: rrb_sftp_source_stat
+      when: not ansible_check_mode
+
+    - name: Require the watched source directory
+      ansible.builtin.assert:
+        that:
+          - rrb_sftp_source_stat.stat.exists
+          - rrb_sftp_source_stat.stat.isdir
+        fail_msg: "The configured watched tree must exist before SFTP is deployed."
+      when: not ansible_check_mode
+
+    - name: Create the restricted SFTP account
+      ansible.builtin.user:
+        name: sftp-pull
+        system: true
+        create_home: true
+        home: /home/sftp-pull
+        shell: /usr/sbin/nologin
+        state: present
+
+    - name: Create the root-owned SFTP chroot and mountpoint
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /etc/rrb, mode: "0755" }
+        - { path: /srv/sftp, mode: "0755" }
+        - { path: /srv/sftp/.ssh, mode: "0755" }
+        - { path: "{{ rrb_sftp_mount_path }}", mode: "0755" }
+
+    - name: Install the backup public key as a forced, read-only SFTP key
+      ansible.builtin.copy:
+        dest: /srv/sftp/.ssh/authorized_keys
+        owner: root
+        group: root
+        mode: "0644"
+        content: >-
+          restrict,from="10.12.30.5",command="internal-sftp -R"
+          {{ hostvars['bkup-01'].rrb_sftp_public_key }}
+          sftp-pull@bkup-01
+      when: not ansible_check_mode
+
+    - name: Persist the bind mount as read-only
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: "^{{ rrb_sftp_source_dir | regex_escape }} {{ rrb_sftp_mount_path | regex_escape }} "
+        line: "{{ rrb_sftp_source_dir }} {{ rrb_sftp_mount_path }} none bind,ro 0 0"
+        state: present
+
+    - name: Check whether the read-only mount is already active
+      ansible.builtin.command:
+        argv:
+          - mountpoint
+          - -q
+          - "{{ rrb_sftp_mount_path }}"
+      register: rrb_sftp_mount_status
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+    - name: Bind mount the watched source
+      ansible.builtin.command:
+        argv:
+          - mount
+          - --bind
+          - "{{ rrb_sftp_source_dir }}"
+          - "{{ rrb_sftp_mount_path }}"
+      when:
+        - not ansible_check_mode
+        - rrb_sftp_mount_status.rc != 0
+
+    - name: Remount the watched source read-only
+      ansible.builtin.command:
+        argv:
+          - mount
+          - -o
+          - remount,bind,ro
+          - "{{ rrb_sftp_mount_path }}"
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Verify the SFTP bind mount is read-only
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - -n
+          - -o
+          - OPTIONS
+          - --target
+          - "{{ rrb_sftp_mount_path }}"
+      register: rrb_sftp_mount_options
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+    - name: Require the read-only mount option
+      ansible.builtin.assert:
+        that:
+          - "'ro' in rrb_sftp_mount_options.stdout.split(',')"
+        fail_msg: "The SFTP bind mount is not read-only."
+      when: not ansible_check_mode
+
+    - name: Install the existing restricted-SFTP sshd fragment
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../services/restic_wrapper/deploy/sshd_rrb.conf"
+        dest: /etc/ssh/sshd_config.d/rrb.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload ssh
+
+    - name: Validate the installed SSH daemon configuration
+      ansible.builtin.command:
+        argv:
+          - sshd
+          - -t
+      changed_when: false
+      check_mode: false
+
+  handlers:
+    - name: Reload ssh
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded
+
+- name: Install backup configuration and systemd units
+  hosts: backup
+  become: true
+  vars:
+    rrb_db_dumps_dir: "{{ lookup('ansible.builtin.env', 'RRB_DB_DUMPS_DIR') }}"
+    rrb_prod_known_hosts: "{{ lookup('ansible.builtin.env', 'RRB_PROD_SSH_KNOWN_HOSTS') }}"
+    rrb_db_remote_path: "{{ rrb_db_dumps_dir | regex_replace('/+$', '') | basename }}"
+    rrb_enable_worm_copy: false
+    rrb_worm_lock_confirmed: false
+  tasks:
+    - name: Require verified production host keys before enabling sshfs
+      ansible.builtin.assert:
+        that:
+          - rrb_prod_known_hosts | length > 0
+          - rrb_db_dumps_dir is match('^/[A-Za-z0-9_./-]+$')
+          - "'..' not in rrb_db_dumps_dir.split('/')"
+          - rrb_db_remote_path | length > 0
+        fail_msg: "Set RRB_PROD_SSH_KNOWN_HOSTS to verified app/db host keys and RRB_DB_DUMPS_DIR."
+      when: not ansible_check_mode
+
+    - name: Add verified production host keys for strict sshfs checking
+      ansible.builtin.blockinfile:
+        dest: /etc/ssh/ssh_known_hosts
+        owner: root
+        group: root
+        mode: "0644"
+        block: "{{ rrb_prod_known_hosts }}"
+        marker: "# {mark} RRB production host keys"
+      when: not ansible_check_mode
+
+    - name: Configure the app-01 pull unit environment
+      ansible.builtin.copy:
+        dest: /etc/rrb/pull/app-01.env
+        owner: root
+        group: root
+        mode: "0640"
+        content: |
+          PULL_REMOTE=sftp-pull@{{ hostvars['app-01'].ansible_host }}:/pubfiles
+          PULL_MOUNT=/mnt/pull/app-01
+      when: not ansible_check_mode
+
+    - name: Configure the db-01 pull unit environment
+      ansible.builtin.copy:
+        dest: /etc/rrb/pull/db-01.env
+        owner: root
+        group: root
+        mode: "0640"
+        content: |
+          PULL_REMOTE=sftp-pull@{{ hostvars['db-01'].ansible_host }}:/{{ rrb_db_remote_path }}
+          PULL_MOUNT=/mnt/pull/db-01
+      when: not ansible_check_mode
+
+    - name: Install the existing backup systemd units
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../services/restic_wrapper/units/{{ item.source }}"
+        dest: "{{ item.destination }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - { source: restic-backup.service, destination: /usr/local/lib/systemd/system/restic-backup.service }
+        - { source: restic-backup.timer, destination: /etc/systemd/system/restic-backup.timer }
+        - { source: snapshots-cache.service, destination: /etc/systemd/system/snapshots-cache.service }
+        - { source: snapshots-cache.timer, destination: /etc/systemd/system/snapshots-cache.timer }
+        - { source: worm-copy.service, destination: /etc/systemd/system/worm-copy.service }
+        - { source: worm-copy.timer, destination: /etc/systemd/system/worm-copy.timer }
+        - { source: rrb-pull@.service, destination: /etc/systemd/system/rrb-pull@.service }
+
+    - name: Reload systemd after installing units
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Enable and mount app-01 and db-01 read-only pulls
+      ansible.builtin.systemd:
+        name: "rrb-pull@{{ item }}.service"
+        enabled: true
+        state: started
+      loop:
+        - app-01
+        - db-01
+
+    - name: Verify both pull mountpoints
+      ansible.builtin.command:
+        argv:
+          - mountpoint
+          - -q
+          - "/mnt/pull/{{ item }}"
+      changed_when: false
+      loop:
+        - app-01
+        - db-01
+      when: not ansible_check_mode
+
+    - name: Initialize restic repositories and create missing escrow passwords
+      ansible.builtin.command:
+        argv:
+          - /opt/rashomon/services/restic_wrapper/deploy/setup_bkup01.sh
+          - --config
+          - /etc/rrb/restic-wrapper.conf
+      register: rrb_bkup_setup
+      changed_when: >-
+        'created password file:' in rrb_bkup_setup.stdout or
+        'repo initialized:' in rrb_bkup_setup.stdout or
+        'generated key:' in rrb_bkup_setup.stdout
+      when: not ansible_check_mode
+
+    - name: Ensure the restic backup timer is enabled
+      ansible.builtin.systemd:
+        name: restic-backup.timer
+        enabled: true
+        state: started
+
+    - name: Ensure the snapshot cache timer is enabled
+      ansible.builtin.systemd:
+        name: snapshots-cache.timer
+        enabled: true
+        state: started
+
+    - name: Require explicit lock confirmation before enabling WORM copy timer
+      ansible.builtin.assert:
+        that:
+          - rrb_worm_lock_confirmed | bool
+        fail_msg: "Do not enable WORM copy until the 30-day policy is confirmed Locked."
+      when: rrb_enable_worm_copy | bool
+
+    - name: Enable the WORM copy timer only after explicit lock confirmation
+      ansible.builtin.systemd:
+        name: worm-copy.timer
+        enabled: true
+        state: started
+      when:
+        - rrb_enable_worm_copy | bool
+        - rrb_worm_lock_confirmed | bool

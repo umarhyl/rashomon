@@ -1,6 +1,8 @@
 date,cost_usd,vm_hours,vms_running,note
-2026-12-10,0.60,12,2,G1 infra build: fw-01+app-01 running (B2ats free-tier compute, B2s billed)
+2026-12-10,0.60,12,2,"G1 infra build: fw-01+app-01 running (B2ats free-tier compute, B2s billed)"
 2026-12-11,0.70,24,2,idle-running while quota blocked (should have deallocated — lesson logged)
 2026-12-12,0.70,24,2,idle-running (paused; team discussing quota)
 2026-12-13,2.00,42,5,D1-D2 full build: db/bkup/mgmt up ~10h + app-01 billed (~0.048/h); snapshots ~0.01; storage ~0.01
 2026-12-14,est.0.50,10,5,planned: deallocate after session per ops pattern
+2026-12-15,,,,M6: daily cost and VM-hours close pending Azure Cost Management data
+2026-12-16,,,,M6: daily cost and VM-hours close pending Azure Cost Management data
