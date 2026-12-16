@@ -5,6 +5,20 @@ from pathlib import Path
 from tools.policy_sync import main
 
 
+def test_check_rejects_missing_alert_type(tmp_path):
+    policy = tmp_path / 'alert_policy.txt'
+    lines = Path('policies/alert_policy.txt').read_text(encoding='utf-8').splitlines()
+    policy.write_text('\n'.join(line for line in lines if '|ledger-tamper|' not in line), encoding='utf-8')
+    assert main(['--check', '--alert-policy', str(policy)]) == 1
+
+
+def test_check_rejects_extended_clause(tmp_path):
+    policy = tmp_path / 'policy.md'
+    text = Path('policies/policy.md').read_text(encoding='utf-8')
+    policy.write_text(text.replace('outside the backup zone.', 'outside the backup zone. Extra sentence.'), encoding='utf-8')
+    assert main(['--check', '--policy-md', str(policy)]) == 1
+
+
 def test_dump_prints_all_alert_clauses(capsys):
     rc = main(["--dump"])
     assert rc == 0

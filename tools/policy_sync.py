@@ -71,7 +71,8 @@ def check_policy(
 ) -> int:
     drifts: list[str] = []
 
-    policy_md_norm = _normalize_ws(policy_md_path.read_text(encoding="utf-8"))
+    policy_md = policy_md_path.read_text(encoding="utf-8")
+    clauses = dict(re.findall(r"\*\*(P-5[ac]) \([^\n]*?\)\.\*\*\s*(.*?)(?=\n\s*\n|\Z)", policy_md, re.S))
     try:
         entries = load_alert_policy(alert_policy_path)
     except ValueError as exc:
@@ -83,10 +84,15 @@ def check_policy(
         return 1
 
     policy_map: dict[tuple[str, str], str] = {}
+    expected = set(json.loads((REPO_ROOT / 'schemas/alert_record.json').read_text(encoding='utf-8'))['properties']['type']['enum'])
+    if {kind for _, kind, _ in entries} != expected:
+        drifts.append('alert types differ from alert/1 schema')
     for policy_ref, alert_type, body in entries:
         key = (policy_ref, alert_type)
+        if key in policy_map:
+            drifts.append(f'duplicate alert policy entry {policy_ref}|{alert_type}')
         policy_map[key] = body
-        if _normalize_ws(body) not in policy_md_norm:
+        if _normalize_ws(body) != _normalize_ws(clauses.get(policy_ref, '')):
             drifts.append(
                 f"alert_policy entry {policy_ref}|{alert_type} is not verbatim in {policy_md_path}"
             )
