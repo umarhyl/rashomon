@@ -45,8 +45,32 @@ gate() {  # gate <message> — operator confirmation for destructive steps
   fi
 }
 
+REPO_TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+vm_push() {  # vm_push <host-alias> <local-file> — scp via the mgmt-01 jump
+  scp -q "$2" "$1:/tmp/" || { echo "scp to $1 failed"; exit 1; }
+}
+
+phase_deploy() {
+  echo "[$(TS)] PHASE 0: DEPLOY simulators (scp via mgmt-01; no execution)"
+  vm_push app-01 "$REPO_TOOLS/cryptlock_lite.py"
+  vm_push db-01   "$REPO_TOOLS/dbdump_shred_lite.py"
+  # verify both landed and match the repo copies
+  local app_sum db_sum
+  app_sum=$(sha256sum "$REPO_TOOLS/cryptlock_lite.py" | cut -d' ' -f1)
+  db_sum=$(sha256sum "$REPO_TOOLS/dbdump_shred_lite.py" | cut -d' ' -f1)
+  echo "repo:  cryptlock $app_sum / dbdump $db_sum"
+  ssh -o BatchMode=yes app-01 "sha256sum /tmp/cryptlock_lite.py" 2>/dev/null
+  ssh -o BatchMode=yes db-01   "sha256sum /tmp/dbdump_shred_lite.py" 2>/dev/null
+  echo "[$(TS)] PHASE 0 done. Simulators staged in /tmp on both VMs (scp'd, not installed)."
+}
+
 phase_attack() {
   echo "[$(TS)] PHASE 1: ATTACK (operator-gated; simulators are decoy-only)"
+  [[ -z "$(ssh -o BatchMode=yes app-01 'ls /tmp/cryptlock_lite.py 2>/dev/null' 2>/dev/null)" ]] \
+    && { echo "cryptlock not staged on app-01 — run the deploy phase first"; exit 1; }
+  [[ -z "$(ssh -o BatchMode=yes db-01 'ls /tmp/dbdump_shred_lite.py 2>/dev/null' 2>/dev/null)" ]] \
+    && { echo "dbdump-shred not staged on db-01 — run the deploy phase first"; exit 1; }
   gate "This will encrypt /srv/pubfiles AND /srv/dbdumps decoy trees. Proceed?"
   az account set --subscription $HUB_SUB
   az vm run-command invoke "${APP_VM[@]}" --command-id RunShellScript --scripts \
@@ -139,7 +163,9 @@ phase_verify() {
 }
 
 case "${1:-}" in
+  deploy)       phase_deploy ;;
   attack)       phase_attack ;;
+  attack-and-deploy) phase_deploy; phase_attack ;;
   abort)        phase_abort ;;
   recover)      shift; phase_recover "$@" ;;
   recover-push) phase_recover_push ;;
@@ -148,7 +174,8 @@ case "${1:-}" in
     cat <<'USAGE'
 drill-full-cycle.sh — rehearsal/drill automation (operator-gated phases)
 
-  attack                      scp simulators first, then: encrypt both decoy trees
+  deploy                      scp both simulators to /tmp on app-01 and db-01
+  attack                      encrypt both decoy trees (requires deploy first)
   abort                       ABORT flags both hosts, stop+mask restic-backup
   recover <snap-app> <snap-db> extract clean trees from pre-attack snapshots
   recover-push                push restored trees + remount/verify the app bind (E-20)
