@@ -35,6 +35,14 @@ def _target(url, selector, *, series=False):
 
 def dashboard():
     ds = {"type": DATASOURCE_TYPE, "uid": DATASOURCE_UID}
+    timestamps = {
+        "Snapshots & freshness": ["latest_at"],
+        "Change-rate status": ["latest_ts"],
+        "Alerts & policy match": ["detected_at"],
+        "Denied / blocked": ["ts"],
+        "Latest restore": ["started_at", "last_ts"],
+        "Backup integrity events": ["detected_at"],
+    }
     definitions = [
         ("Snapshots & freshness", "/api/snapshots",
          '.sources | map({vm, generations, latest_at, fresh, ok, error})', "table", 0, 0, 12, 8),
@@ -58,6 +66,11 @@ def dashboard():
             "gridPos": {"x": x, "y": y, "w": width, "h": height},
             "targets": [_target(url, selector, series=kind == "timeseries")],
         }
+        if title in timestamps:
+            panel["transformations"] = [{"id": "convertFieldType", "options": {
+                "conversions": [{"targetField": field, "destinationType": "time"}
+                                for field in timestamps[title]],
+            }}]
         if kind == "timeseries":
             panel["targets"][0]["root_selector"] = '.samples | map(select(.vm == "app-01"))'
             panel["targets"][0]["columns"][1]["text"] = "app-01"
@@ -74,7 +87,7 @@ def dashboard():
         panels.append(panel)
     return {
         "uid": "rashomon-overview", "title": "Rashomon — Recovery & Detection",
-        "tags": ["rashomon"], "timezone": "browser", "refresh": "5s",
+        "tags": ["rashomon"], "timezone": "Asia/Jakarta", "refresh": "5s",
         "schemaVersion": 39, "version": 0, "editable": True, "panels": panels,
         "time": {"from": "now-1h", "to": "now"},
     }

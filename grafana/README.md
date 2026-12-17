@@ -7,7 +7,7 @@ The Infinity data source reads `https://127.0.0.1:8443` and validates the
 server certificate against the existing local certificate. It is restricted
 to that host. No backup credentials are exposed to Grafana.
 
-`integration.py` defines the datasource and six panels. It contains no
+`integration.py` defines the datasource and seven panels. It contains no
 credentials or certificates. The deployed Grafana database persists in
 Docker volume `rrb-grafana-data`; Infinity plugin version 4.1.9 is installed
 in that volume. The `rrb-grafana` container binds only to `127.0.0.1:3000`.
@@ -27,6 +27,8 @@ Open `http://127.0.0.1:3000/d/rashomon-overview/`. Grafana login is required;
 SSH MFA remains a separate control and must be verified before claiming P-4.
 The Grafana MATCH column compares the two API strings in the datasource query;
 it does not perform the original plan's browser-side comparison.
+The dashboard displays times in Asia/Jakarta (WIB); the underlying records
+retain their original UTC timestamps for evidence and processing.
 
 Tests: `python3 -m pytest tests/test_grafana_integration.py` and
 `python3 tools/policy_sync.py --check`. After deployment, verify each query

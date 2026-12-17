@@ -25,3 +25,21 @@ def test_dashboard_queries_all_existing_contracts_and_policy_comparison():
     assert any('db-01' in q["root_selector"] for q in change["targets"])
     assert change["fieldConfig"]["defaults"]["thresholds"]["steps"][1]["value"] == 200
     assert result["refresh"] == "5s"
+
+
+def test_tables_render_timestamps_in_jakarta_time():
+    result = dashboard()
+    assert result["timezone"] == "Asia/Jakarta"
+    expected = {
+        "Snapshots & freshness": {"latest_at"},
+        "Change-rate status": {"latest_ts"},
+        "Alerts & policy match": {"detected_at"},
+        "Denied / blocked": {"ts"},
+        "Latest restore": {"started_at", "last_ts"},
+        "Backup integrity events": {"detected_at"},
+    }
+    for panel in result["panels"]:
+        if panel["title"] in expected:
+            transform = next(t for t in panel["transformations"] if t["id"] == "convertFieldType")
+            conversions = transform["options"]["conversions"]
+            assert {c["targetField"] for c in conversions if c["destinationType"] == "time"} == expected[panel["title"]]
