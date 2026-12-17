@@ -9,8 +9,9 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-Type=oneshot
-RemainAfterExit=yes
+# sshfs runs in the foreground as this unit's main process (mounts.py -f):
+# a daemonized sshfs would be reaped at cgroup cleanup and unmount
+Type=simple
 EnvironmentFile=/etc/rrb/pull/%i.env
 WorkingDirectory=/opt/rashomon
 Environment=PYTHONUNBUFFERED=1
@@ -20,12 +21,9 @@ TimeoutStartSec=60
 TimeoutStopSec=30
 
 NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-ProtectHome=yes
-ReadOnlyPaths=/etc/rrb /opt/rashomon
-# sshfs needs to create the FUSE mount under /mnt/pull.
-ReadWritePaths=/mnt/pull
+# No mount-namespace options (ProtectHome/PrivateTmp/etc. would clone a
+# private namespace): restic-backup.service must see these mounts in the
+# host namespace, like the original manual mounts
 
 [Install]
 WantedBy=multi-user.target

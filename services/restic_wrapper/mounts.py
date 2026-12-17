@@ -27,6 +27,7 @@ def mount_sshfs(
     identity_file: str,
     port: int = 22,
     options: Optional[List[str]] = None,
+    env_extra: Optional[dict] = None,
 ) -> int:
     Path(mount_point).mkdir(parents=True, exist_ok=True)
     # fail closed if already mounted? we treat as ok but verify
@@ -35,6 +36,9 @@ def mount_sshfs(
         print(f"mounts: already mounted: {mount_point}")
         return 0
 
+    # sshfs must stay in the foreground: a daemonized sshfs under a
+    # systemd oneshot unit is reaped at cgroup cleanup and the pull
+    # silently unmounts (found live in the E-17 drill)
     base_opts = [
         "ro",
         "reconnect",
@@ -48,8 +52,10 @@ def mount_sshfs(
     ]
     if options:
         base_opts.extend(options)
-    cmd = [sshfs_bin, remote, mount_point, "-o", ",".join(base_opts)]
-    rc = _run(cmd)
+    cmd = [sshfs_bin, "-f", remote, mount_point, "-o", ",".join(base_opts)]
+    env = {**os.environ, **(env_extra or {})}
+    p = subprocess.run(cmd, env=env)
+    rc = p.returncode
     if rc != 0:
         print(f"mounts: sshfs failed rc={rc}", file=sys.stderr)
         return rc
