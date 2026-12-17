@@ -38,6 +38,7 @@ def poll(ev: Evaluator):
         ], timeout=15, stdin=subprocess.DEVNULL)
         listing = parse_listing(data)
     except (OSError, subprocess.SubprocessError, ValueError) as error:
+        ev.change_rate = None
         return {
             "schema": "alert/1", "type": "sensor-offline", "vm": ev.vm,
             "watched_tree": ev.watched_tree, "detected_at": _utc(time.time()),
@@ -78,6 +79,11 @@ def run(output=None):
                 # A failed alert write must not suppress containment.
                 if abort or pending.exists():
                     deliver(pending)
+            if evaluator.change_rate is not None:
+                try:
+                    append_jsonl(Path(output).with_name("change-rate.jsonl"), evaluator.change_rate)
+                except OSError as error:
+                    print(f"change-rate publish failed: {error}", file=sys.stderr, flush=True)
             for name in ("fw.jsonl", "azure.jsonl"):
                 publish(Path(output).with_name(name), Path(output))
         offline = failed

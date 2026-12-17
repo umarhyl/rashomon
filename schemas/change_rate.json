@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rrb/schemas/change_rate.json",
+  "title": "change-rate/1",
+  "description": "Distinct changed paths observed in the evaluator's rolling window.",
+  "type": "object",
+  "required": ["schema", "vm", "watched_tree", "ts", "window_s", "file_count"],
+  "properties": {
+    "schema": {"const": "change-rate/1"},
+    "vm": {"type": "string", "minLength": 1},
+    "watched_tree": {"type": "string", "minLength": 1},
+    "ts": {"type": "string", "format": "date-time"},
+    "window_s": {"const": 600},
+    "file_count": {"type": "integer", "minimum": 0}
+  },
+  "additionalProperties": false
+}

@@ -19,11 +19,13 @@ class Evaluator:
         self.previous = None
         self.batches = deque()
         self.cooldown_until = 0
+        self.change_rate = None
 
     def observe(self, listing: dict, now: float) -> dict | None:
         """Compare path -> metadata snapshots at mgmt Unix time."""
         old = self.previous
         self.previous = listing.copy()
+        self.change_rate = None
         if old is None:
             return None
 
@@ -33,9 +35,13 @@ class Evaluator:
             self.batches.append((now, changed))
         while self.batches and self.batches[0][0] <= now - WINDOW:
             self.batches.popleft()
+        count = len(set().union(*(paths for _, paths in self.batches)))
+        self.change_rate = {
+            "schema": "change-rate/1", "vm": self.vm, "watched_tree": self.watched_tree,
+            "ts": _utc(now), "window_s": WINDOW, "file_count": count,
+        }
         if now < self.cooldown_until:
             return None
-        count = len(set().union(*(paths for _, paths in self.batches)))
         if count <= THRESHOLD:
             return None
 
