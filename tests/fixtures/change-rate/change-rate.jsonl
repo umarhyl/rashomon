@@ -1,0 +1,5 @@
+{"schema":"change-rate/1","vm":"app-01","watched_tree":"/srv/pubfiles","ts":"2026-12-14T09:55:00Z","window_s":600,"file_count":3}
+{"schema":"change-rate/1","vm":"app-01","watched_tree":"/srv/pubfiles","ts":"2026-12-14T09:55:30Z","window_s":600,"file_count":12}
+{"schema":"change-rate/1","vm":"app-01","watched_tree":"/srv/pubfiles","ts":"2026-12-14T09:56:00Z","window_s":600,"file_count":264}
+{"schema":"change-rate/1","vm":"app-01","watched_tree":"/srv/pubfiles","ts":"2026-12-14T09:56:30Z","window_s":600,"file_count":48}
+{"schema":"change-rate/1","vm":"app-01","watched_tree":"/srv/pubfiles","ts":"2026-12-14T09:57:00Z","window_s":600,"file_count":5}

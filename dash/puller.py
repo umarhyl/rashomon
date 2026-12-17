@@ -3,6 +3,7 @@
 Responsibilities:
 - ingest local mgmt-01 M3 spools (/var/lib/rrb-m3) into the dashboard tree:
     alerts.jsonl                 -> /var/lib/rrb/alerts/alerts.jsonl
+    change-rate.jsonl            -> /var/lib/rrb/change-rate/change-rate.jsonl
     fw.jsonl + azure.jsonl       -> /var/lib/rrb/deny/deny.jsonl
 - pull snapshots from bkup-01 and the restore/1 stream from restore-01 over
   SFTP (the only network component in the dashboard stack).
@@ -119,6 +120,15 @@ def ingest_local(m3_dir, dest_root) -> None:
             _parse_jsonl_bytes(alerts_src.read_bytes()),
             dest / "alerts" / "alerts.jsonl",
             "alert_record.json",
+        )
+
+    change_rate_src = m3 / "change-rate.jsonl"
+    if change_rate_src.is_file():
+        _merge_jsonl(
+            _parse_jsonl_bytes(change_rate_src.read_bytes()),
+            dest / "change-rate" / "change-rate.jsonl",
+            "change_rate.json",
+            sort_key=lambda r: (r.get("ts", ""), _canonical(r)),
         )
 
     deny_rows: list[dict] = []

@@ -1,0 +1,151 @@
+"""M4 change-rate consumer tests (P-5a, P-5b, P-7).
+
+Covers puller ingest from the M3 spool and Flask delivery of a schema-valid
+continuous series, including staleness when samples stop arriving.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import jsonschema
+
+from lib.wire import read_jsonl
+
+ROOT = Path(__file__).resolve().parents[1]
+FIX = ROOT / "tests" / "fixtures"
+
+
+def _schema() -> dict:
+    return json.loads((ROOT / "schemas" / "change_rate.json").read_text(encoding="utf-8"))
+
+
+def _utc(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _sample(ts: str, count: int) -> dict:
+    return {
+        "schema": "change-rate/1",
+        "vm": "app-01",
+        "watched_tree": "/srv/pubfiles",
+        "ts": ts,
+        "window_s": 600,
+        "file_count": count,
+    }
+
+
+def _write_samples(root: Path, samples: list[dict]) -> None:
+    dest = root / "change-rate"
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "change-rate.jsonl").write_text(
+        "".join(json.dumps(record) + "\n" for record in samples),
+        encoding="utf-8",
+    )
+
+
+def test_puller_ingests_validates_dedupes_and_sorts_change_rate(tmp_path):
+    from dash.puller import ingest_local
+
+    m3 = tmp_path / "rrb-m3"
+    m3.mkdir()
+    samples = [
+        json.loads(line)
+        for line in (FIX / "change-rate" / "change-rate.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    out_of_order = [samples[2], samples[0], samples[1], samples[0], samples[2]]
+    payload = "".join(json.dumps(row) + "\n" for row in out_of_order)
+    payload += json.dumps({"schema": "change-rate/1", "vm": "app-01"}) + "\n"
+    payload += json.dumps({**samples[0], "window_s": 30}) + "\n"
+    (m3 / "change-rate.jsonl").write_text(payload, encoding="utf-8")
+    with (m3 / "change-rate.jsonl").open("ab") as stream:
+        stream.write(b'{"schema":"change-rate/1","vm":"app-01","watched_tree":"/srv/pub')
+
+    dest = tmp_path / "rrb"
+    ingest_local(m3, dest)
+    ingest_local(m3, dest)
+
+    published = read_jsonl(dest / "change-rate" / "change-rate.jsonl")
+    assert published == samples[:3]
+    for record in published:
+        jsonschema.validate(record, _schema(), format_checker=jsonschema.FormatChecker())
+
+
+def test_puller_tolerates_missing_change_rate_spool(tmp_path):
+    from dash.puller import ingest_local
+
+    m3 = tmp_path / "rrb-m3"
+    m3.mkdir()
+    dest = tmp_path / "rrb"
+    ingest_local(m3, dest)
+    assert not (dest / "change-rate" / "change-rate.jsonl").exists()
+
+
+def test_api_serves_fresh_change_rate_series(tmp_path):
+    from dash.app import create_app
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    samples = [
+        _sample(_utc(now - timedelta(seconds=60)), 4),
+        _sample(_utc(now - timedelta(seconds=30)), 264),
+        _sample(_utc(now), 264),
+    ]
+    root = tmp_path / "rrb"
+    _write_samples(root, samples)
+
+    client = create_app(root).test_client()
+    state = client.get("/api/state").get_json()
+    change = state["change_rate"]
+
+    assert change["available"] is True
+    assert change["stale"] is False
+    assert change["threshold_files"] == 200
+    assert change["window_s"] == 600
+    assert change["samples"] == samples
+    assert change["latest"] == samples[-1]
+    assert change["file_count"] == 264
+    assert change["reason"] is None
+    assert change["age_seconds"] <= 5
+    assert client.get("/api/change-rate").get_json() == change
+
+
+def test_api_marks_old_change_rate_samples_stale(tmp_path):
+    from dash.app import create_app
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    old = _sample(_utc(now - timedelta(seconds=600)), 7)
+    root = tmp_path / "rrb"
+    _write_samples(root, [old])
+
+    change = create_app(root).test_client().get("/api/change-rate").get_json()
+    assert change["available"] is True
+    assert change["stale"] is True
+    assert change["reason"]
+    assert change["samples"] == [old]
+    assert change["age_seconds"] >= 600
+
+
+def test_api_skips_invalid_change_rate_records_and_reports_unavailable(tmp_path):
+    from dash.app import create_app
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    valid = _sample(_utc(now), 11)
+    root = tmp_path / "rrb"
+    _write_samples(
+        root,
+        [valid, {"schema": "change-rate/1", "vm": "app-01"}, {**valid, "window_s": 30}],
+    )
+    change = create_app(root).test_client().get("/api/state").get_json()["change_rate"]
+    assert change["samples"] == [valid]
+    assert change["available"] is True
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    missing = create_app(empty).test_client().get("/api/state").get_json()["change_rate"]
+    assert missing["available"] is False
+    assert missing["samples"] == []
+    assert missing["threshold_files"] == 200
+    assert missing["window_s"] == 600
+    assert missing["reason"]

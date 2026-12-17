@@ -154,6 +154,67 @@ describe("four-panel dashboard from fixtures", () => {
   });
 });
 
+describe("change-rate sparkline", () => {
+  function stateWithChangeRate(overrides = {}) {
+    const samples = readJsonl(
+      path.join(fixtures, "change-rate", "change-rate.jsonl")
+    );
+    const state = fixtureState();
+    state.change_rate = {
+      available: true,
+      stale: false,
+      reason: null,
+      threshold_files: 200,
+      window_s: 600,
+      samples,
+      latest: samples.at(-1),
+      latest_ts: samples.at(-1).ts,
+      file_count: samples.at(-1).file_count,
+      age_seconds: 2,
+      ...overrides,
+    };
+    return state;
+  }
+
+  it("renders the series and a red threshold line at 200 files / 600s", () => {
+    const html = renderDashboard(stateWithChangeRate());
+    const change = html.slice(
+      html.indexOf('data-testid="panel-change-rate"'),
+      html.indexOf('data-testid="panel-alerts"')
+    );
+    assert.ok(change.includes("unavailable") === false);
+    assert.ok(change.includes('data-testid="change-rate-sparkline"'));
+    assert.ok(change.includes('data-testid="change-rate-series"'));
+    assert.ok(change.includes('data-testid="change-rate-threshold"'));
+    const threshold = change.match(
+      /<line[^>]*data-testid="change-rate-threshold"[^>]*>/
+    );
+    assert.ok(threshold, "threshold line element missing");
+    assert.ok(/stroke="(red|#e[fF][0-9a-fA-F]{4}|#f[0-9a-fA-F]{2})"/.test(threshold[0]));
+    assert.ok(change.includes("200"));
+    assert.ok(change.includes("600"));
+    assert.ok(change.includes("5"));
+    assert.ok(change.includes("files in 600s"));
+  });
+
+  it("marks a stale series without hiding it", () => {
+    const html = renderDashboard(
+      stateWithChangeRate({
+        stale: true,
+        reason: "Latest change-rate sample is 615s old.",
+        age_seconds: 615,
+      })
+    );
+    const change = html.slice(
+      html.indexOf('data-testid="panel-change-rate"'),
+      html.indexOf('data-testid="panel-alerts"')
+    );
+    assert.ok(change.includes("stale"));
+    assert.ok(change.includes("615"));
+    assert.ok(change.includes('data-testid="change-rate-sparkline"'));
+  });
+});
+
 describe("live refresh", () => {
   it("polls every five seconds", () => {
     assert.equal(REFRESH_MS, 5000);
