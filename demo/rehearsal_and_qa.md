@@ -26,7 +26,7 @@ Record actual wall-clock durations and `restore/1` RTO timestamps during **Rehea
 
 **Pre-Rehearsal Verification:**
 - [ ] `python3 tools/policy_sync.py --check --alerts /var/lib/rrb/alerts/alerts.jsonl` → `0 drift`
-- [ ] Dashboard 4 panels rendering live data + `MATCH ✓` visible (`E-16`)
+- [ ] Grafana dashboard rendering live data, including policy comparison (`E-16`); disclose the D-20 browser-side MATCH deviation
 - [ ] `D-17` check: `nsg-peer-edge` `allow-ssh-admin` re-tightened from `*` to per-admin `/32` IPs before D6 freeze
 - [ ] Fallback video recorded cleanly (Acts 0–5)
 
@@ -64,10 +64,10 @@ Use these questions during the D5 adversarial drill. Keep answers under **30–4
 - **Answer:** No (`P-1`, `P-2`, `P-3`). `app-01` holds zero backup credentials and cannot reach `bkup-01` (`fw-01` drops and logs `prod → bkup`, `E-03`, `E-14`). Even if an attacker compromised `bkup-01` itself, the remote copy in `strrbhub/worm-backups` is locked with 30-day version-level WORM (`E-06`), so deletes fail with HTTP 409 `BlobImmutableDueToPolicy`.
 
 ### Q5. What if the attacker kills the monitoring agent on `app-01` before encrypting files?
-- **Answer:** Detection authority does **not** live on `app-01` (`D-04`). The `mgmt-01` evaluator pulls full-listing diffs over restricted SSH (`rrb-listing`) every ≤30 s. If the attacker breaks that listing pull or kills an optional host sensor, `mgmt-01` treats poll/heartbeat loss as a fail-safe detection event of equal weight (`P-5c`) and triggers backup abort + quarantine.
+- **Answer:** Detection authority does **not** live on `app-01` (`D-04`). The `mgmt-01` evaluator pulls full-listing diffs over restricted SSH (`rrb-listing`) every ≤30 s. Failed listing polls trigger the fail-safe abort; killing an optional host sensor alone does not necessarily interrupt those polls and has not been shown to trigger abort independently.
 
 ### Q6. How do you stop an in-flight backup from backing up encrypted ransomware files?
-- **Answer:** Two-layer fail-safe (`D-06`, `P-5c`, `E-12`): `mgmt-01` invokes restricted forced-command SSH receivers (zero `NOPASSWD` sudoers) to place `/srv/agent/ABORT` on `app-01` and `bkup-01` and run `systemctl stop/mask restic-backup.service`. The wrapper checks the ABORT flag pre-flight and between batches (exiting `rc=3`), while `restic` commits snapshots atomically so ≥2 clean generations remain intact (`E-09`).
+- **Answer:** Two-layer fail-safe (`D-06`, `P-5c`, `E-12`): `mgmt-01` invokes restricted forced-command SSH receivers (zero `NOPASSWD` sudoers) to place `/srv/agent/ABORT` on `app-01` and `bkup-01` and run `systemctl stop/mask restic-backup.service`. The wrapper checks the flag pre-flight and between batches (exiting `rc=3`); atomic snapshots avoid partial commits, but content still needs verification (`E-20`).
 
 ### Q7. Why version-level WORM instead of container-level, and why must restore select by version ID?
 - **Answer:** During scratch validation (`E-04`, `D-16`), non-versioned container immutability allowed overwrites (`HTTP 201`), whereas version-level immutability retains every prior version across both overwrites and marker-deletes (`HTTP 202`). Because an attacker could still move the `latest` pointer, restore **must** select the clean snapshot by **immutable version ID**.
@@ -82,13 +82,13 @@ Use these questions during the D5 adversarial drill. Keep answers under **30–4
 - **Answer:** Writing clean data back onto a host just proven compromised (`app-01`) muddies containment and risks immediate re-encryption (`D-09`). Restoring to a clean, isolated `restore-01` in `snet-mgmt` and verifying 100% SHA-256 match against the off-prod Act-0 baseline (`E-08`) proves clean recovery (`P-6`).
 
 ### Q11. How do you guarantee alert text never drifts from the security policy?
-- **Answer:** `policies/policy.md` and `policies/alert_policy.txt` were frozen at D0 (`E-19`). Every producer and the dashboard render alert bodies through a single shared function (`lib/policy_render.py`), verified by `tools/policy_sync.py --check` (`0 drift`) and a render-time `MATCH ✓` check on the dashboard (`P-5b`).
+- **Answer:** `policies/policy.md` and `policies/alert_policy.txt` were frozen at D0 (`E-19`). Alert producers use `lib/policy_render.py`, and `tools/policy_sync.py --check` checks for drift. Grafana's Infinity datasource compares the alert and policy strings server-side; this differs from the original browser-side MATCH requirement (`D-20`).
 
 ### Q12. What attacks does Rashomon *not* stop?
-- **Answer:** Stated transparently in Report §8.1: (1) low-and-slow ransomware modifying fewer than 200 files per 10 minutes; (2) data written within the last 24-hour RPO window; and (3) JIT/PIM elevation (unavailable on Azure for Students, mitigated by MFA for all 6 members under `P-4`).
+- **Answer:** Report §8.1 records attacks at or below 200 changed files per 10 minutes, the 24-hour RPO, and the lack of JIT/PIM. The DB tree has only three dumps, so even changing all three does not trip the mass-change threshold (`D-21`, `E-21`). MFA enforcement across administrative access paths remains to be verified (`E-10`).
 
 ### Q13. What happened in the `E-20` silent backup-failure incident, and how did you fix it?
 - **Answer:** During post-rebuild validation (`E-20`), we discovered a stale bind mount on `app-01` left by post-attack cleanup caused Dec-16 07:00–Dec-17 07:00 snapshots to capture an empty tree while appearing "fresh." Pre-attack snapshots and locked WORM copies were untouched; we remounted, restored from `fa4b784e`, verified a fresh 333-entry snapshot (`3dcb6f78`), and added automated snapshot-integrity verification (`7ce3963`) because **backup freshness ≠ backup content**.
 
 ### Q14. Did you actually prove `bkup-01` can be rebuilt from scratch if destroyed?
-- **Answer:** Yes (`E-17`, `9c0ed6d`). We deleted `bkup-01`'s VM and disk, rebuilt it from the git repo, printed password escrow, and 98 pinned immutable WORM blob versions (`D-16`), achieving **100% exact baseline match** on both `prod-01` and `db-01` in **RTO 10m35s ≤ 30 min**—and fixed 3 real bugs exposed by the drill (including running `sshfs -f` in foreground under systemd) with TDD (168/168 tests green).
+- **Answer:** The drill recovered both trees from 98 pinned immutable WORM blob versions and achieved 100% baseline matches (`E-17`). The successful playbook ran for 10m35s, after VM provisioning, configuration, and a failed attempt; it does not measure the complete recovery time from deletion. Three bugs exposed by the drill were fixed.
