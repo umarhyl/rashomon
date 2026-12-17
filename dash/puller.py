@@ -148,6 +148,12 @@ def ingest_local(m3_dir, dest_root) -> None:
             "alert_record.json",
         )
 
+    backup_src = m3 / "backup-events.jsonl"
+    if backup_src.is_file():
+        (dest / "backup-events").mkdir(parents=True, exist_ok=True)
+        _merge_jsonl(_parse_jsonl_bytes(backup_src.read_bytes()),
+                     dest / "backup-events" / "backup-events.jsonl", "backup_event.json")
+
     change_rate_src = m3 / "change-rate.jsonl"
     if change_rate_src.is_file():
         _merge_jsonl(
@@ -199,6 +205,18 @@ def pull_snapshots(source, dest_root) -> None:
             str(dest / f"snap-{vm}.json"),
             json.dumps(record, indent=2, sort_keys=True) + "\n",
         )
+    for vm, name in (("app-01", "prod-01"), ("db-01", "db-01")):
+        payload = source.get(SNAP_HOST, f"{SNAP_REMOTE_DIR}/check-{name}.json")
+        try:
+            record = json.loads(payload.decode("utf-8"))
+            if record.get("vm") != vm or not valid_record(record, "backup_check.json"):
+                continue
+        except (AttributeError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        dest.mkdir(parents=True, exist_ok=True)
+        path = dest / f"check-{vm}.json"
+        atomic_publish(str(path), json.dumps(record, sort_keys=True) + "\n")
+        path.chmod(0o640)
 
 
 def pull_restore(source, dest_root) -> None:

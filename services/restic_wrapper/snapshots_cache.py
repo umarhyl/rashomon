@@ -92,6 +92,30 @@ def build_snapshot_cache(
         error = f"error: {type(e).__name__}: {e}"
 
     generations = len(snaps_out)
+    if error is None and generations >= 2:
+        try:
+            latest = max(snaps_out, key=lambda s: datetime.fromisoformat(s["time"].replace("Z", "+00:00")).timestamp())
+            if not latest["id"]:
+                raise ValueError("missing snapshot ID")
+            cmd = [restic_bin, "-r", repo, "--password-file", password_file, "ls",
+                   "--json", "--no-lock", latest["id"]]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            if proc.returncode != 0:
+                raise ValueError("restic ls failed")
+            rows = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+            if not rows or not isinstance(rows[0], dict) or rows[0].get("struct_type") != "snapshot":
+                raise ValueError("missing snapshot header")
+            count = 0
+            for row in rows[1:]:
+                if not isinstance(row, dict) or row.get("struct_type") != "node" or row.get("type") not in {
+                    "file", "dir", "symlink", "chardev", "blockdev", "fifo", "socket"
+                }:
+                    raise ValueError("invalid snapshot entry")
+                count += row["type"] == "file"
+            if count == 0:
+                error = f"latest snapshot {latest['id']} is empty (0 files)"
+        except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as e:
+            error = f"snapshot content check failed: {type(e).__name__}"
     ok = error is None and generations >= 2
     if error is None and generations < 2:
         error = f"insufficient generations: {generations} (need >= 2 per P-5c)"

@@ -290,6 +290,11 @@ def create_app(data_root=None) -> Flask:
     def api_alerts():
         return jsonify({"alerts": _load_alerts(root)})
 
+    @app.get("/api/backup-events")
+    def api_backup_events():
+        records = _read_jsonl(root / "backup-events" / "backup-events.jsonl")
+        return jsonify({"events": [r for r in records if valid_record(r, "backup_event.json")]})
+
     @app.get("/api/deny")
     def api_deny():
         return jsonify({"deny": _load_deny(root)})

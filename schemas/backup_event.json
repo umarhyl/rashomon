@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rrb/schemas/backup_event.json",
+  "title": "backup-event/1",
+  "type": "object",
+  "required": ["schema", "vm", "snapshot_id", "baseline_sha256", "detected_at", "status", "expected_files", "matched_files", "missing_files", "changed_files", "extra_files"],
+  "properties": {
+    "schema": {"const": "backup-event/1"},
+    "vm": {"enum": ["app-01", "db-01"]},
+    "snapshot_id": {"type": "string", "minLength": 1},
+    "baseline_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "detected_at": {"type": "string", "format": "date-time"},
+    "status": {"enum": ["verified", "mismatch", "verification-error"]},
+    "expected_files": {"type": "integer", "minimum": 0},
+    "matched_files": {"type": "integer", "minimum": 0},
+    "missing_files": {"type": "integer", "minimum": 0},
+    "changed_files": {"type": "integer", "minimum": 0},
+    "extra_files": {"type": "integer", "minimum": 0}
+  },
+  "additionalProperties": false,
+  "allOf": [{"if": {"properties": {"status": {"enum": ["verified", "mismatch"]}}}, "then": {"properties": {"baseline_sha256": {"type": "string"}}}}]
+}
