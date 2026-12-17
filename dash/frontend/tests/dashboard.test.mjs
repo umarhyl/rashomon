@@ -213,6 +213,24 @@ describe("change-rate sparkline", () => {
     assert.ok(change.includes("615"));
     assert.ok(change.includes('data-testid="change-rate-sparkline"'));
   });
+
+  it("places points by time and breaks the line across missing polls", () => {
+    const state = stateWithChangeRate({samples: [
+      {ts: "2026-12-14T09:55:00Z", file_count: 1},
+      {ts: "2026-12-14T09:55:30Z", file_count: 2},
+      {ts: "2026-12-14T09:57:00Z", file_count: 3},
+    ]});
+    const html = renderDashboard(state);
+    assert.equal((html.match(/data-testid="change-rate-series"/g) || []).length, 2);
+    assert.ok(html.includes("84.0,"));
+  });
+
+  it("warns when the evaluator window is still warming up or unknown", () => {
+    const html = renderDashboard(stateWithChangeRate({observed_s: 30}));
+    assert.ok(html.includes("30s of 600s observed"));
+    const unknown = renderDashboard(stateWithChangeRate({observed_s: null}));
+    assert.ok(unknown.includes("observation coverage unknown"));
+  });
 });
 
 describe("live refresh", () => {

@@ -61,15 +61,19 @@ function ChangeRateSparkline({ samples, threshold }) {
   const yMax = Math.max(threshold, ...values, 1) * 1.15;
   const plotWidth = SPARK_WIDTH - SPARK_PAD_X * 2;
   const plotHeight = SPARK_HEIGHT - SPARK_PAD_TOP - SPARK_PAD_BOTTOM;
+  const times = samples.map((sample) => Date.parse(sample.ts));
+  const span = times.at(-1) - times[0];
   const xAt = (index) =>
-    samples.length <= 1
+    !span
       ? SPARK_PAD_X + plotWidth / 2
-      : SPARK_PAD_X + (index / (samples.length - 1)) * plotWidth;
+      : SPARK_PAD_X + ((times[index] - times[0]) / span) * plotWidth;
   const yAt = (value) =>
     SPARK_PAD_TOP + (1 - Math.min(value, yMax) / yMax) * plotHeight;
-  const points = values
-    .map((value, index) => `${xAt(index).toFixed(1)},${yAt(value).toFixed(1)}`)
-    .join(" ");
+  const segments = [];
+  values.forEach((value, index) => {
+    if (index === 0 || times[index] - times[index - 1] > 60000) segments.push([]);
+    segments.at(-1).push(`${xAt(index).toFixed(1)},${yAt(value).toFixed(1)}`);
+  });
   const thresholdY = yAt(threshold).toFixed(1);
   return h(
     "svg",
@@ -92,14 +96,18 @@ function ChangeRateSparkline({ samples, threshold }) {
       strokeWidth: 1.5,
       strokeDasharray: "4 4",
     }),
-    h("polyline", {
+    ...segments.map((points, index) => h("polyline", {
+      key: index,
       className: "sparkline-line",
       "data-testid": "change-rate-series",
       fill: "none",
       stroke: "#7ef0a8",
       strokeWidth: 2,
-      points,
-    })
+      points: points.join(" "),
+    })),
+    ...values.map((value, index) => h("circle", {
+      key: index, cx: xAt(index), cy: yAt(value), r: 2, fill: "#7ef0a8",
+    }))
   );
 }
 
@@ -136,6 +144,11 @@ function ChangeRatePanel({ changeRate }) {
             )
           ),
           h(ChangeRateSparkline, { samples, threshold }),
+          changeRate?.observed_s == null
+            ? h("p", { className: "muted small" }, "observation coverage unknown")
+            : changeRate.observed_s < windowS
+              ? h("p", { className: "muted small" }, `${changeRate.observed_s}s of ${windowS}s observed`)
+              : null,
           h(
             "div",
             { className: "muted small" },

@@ -39,6 +39,7 @@ def poll(ev: Evaluator):
         listing = parse_listing(data)
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         ev.change_rate = None
+        ev.observed_since = None
         return {
             "schema": "alert/1", "type": "sensor-offline", "vm": ev.vm,
             "watched_tree": ev.watched_tree, "detected_at": _utc(time.time()),

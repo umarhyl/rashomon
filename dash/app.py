@@ -14,7 +14,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, send_from_directory
 
-from dash.puller import valid_record
+from dash.puller import CHANGE_RATE_LIMIT, valid_record
 from lib.policy_render import render
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,7 +98,8 @@ def _load_change_rate(root: Path, now: datetime | None = None) -> dict:
         record for record in records
         if valid_record(record, "change_rate.json")
     ]
-    samples.sort(key=lambda r: (r.get("ts", ""), json.dumps(r, sort_keys=True)))
+    samples.sort(key=lambda r: (_parse_ts(r["ts"]), json.dumps(r, sort_keys=True)))
+    samples = samples[-CHANGE_RATE_LIMIT:]
     base = {
         "threshold_files": CHANGE_RATE_THRESHOLD_FILES,
         "window_s": CHANGE_RATE_WINDOW_S,
@@ -141,6 +142,7 @@ def _load_change_rate(root: Path, now: datetime | None = None) -> dict:
         "latest": latest,
         "latest_ts": latest_ts,
         "file_count": latest["file_count"],
+        "observed_s": latest.get("observed_s"),
         "age_seconds": age,
     }
 

@@ -167,13 +167,15 @@ alert. The threshold is strictly greater than 200; the graph's reference line
 is 200. Repeated changes to one path count once in the window. No sample is
 written for the initial baseline or a failed listing. The window starts empty
 when the evaluator restarts, so early samples cover only time observed since
-that restart. A write failure is logged without stopping detection or abort.
+that restart. The optional `observed_s` reports seconds of continuous polling
+since the baseline or last failed poll, capped at 600; old samples without it
+have unknown coverage. A write failure is logged without stopping detection or abort.
 
-M4 needs to validate and ingest this stream via the puller and mark old data
-as stale when new samples stop arriving; the producer alone does not make the
-dashboard panel live. The existing puller service has read access via the
-`rrb-m3` group. Deploying this producer and verifying access on the VM are
-separate steps.
+The puller validates and ingests this stream, preserving the source spool and
+retaining the newest 120 samples in the dashboard cache. The API marks old
+data stale; the chart displays actual timestamps and gaps over 60 seconds.
+The existing puller service has read access via the `rrb-m3` group. Deploying
+this producer and verifying access on the VM are separate steps.
 In service mode the evaluator also reads the two local deny spools after
 processing the listing and any abort request. It appends `fw-drop` alerts
 for firewall denials and `blob-delete-attempt` alerts for denied blob or

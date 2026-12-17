@@ -20,10 +20,12 @@ def test_change_rate_matches_distinct_paths_and_expires_during_cooldown():
     jsonschema.validate(record, schema, format_checker=jsonschema.FormatChecker())
     assert record == {"schema": "change-rate/1", "vm": "app-01",
                       "watched_tree": "/srv/pubfiles", "ts": "1970-01-01T00:01:00Z",
-                      "window_s": 600, "file_count": 2}
+                      "window_s": 600, "file_count": 2, "observed_s": 60}
     ev.cooldown_until = 1000
-    ev.observe({"a": 2, "b": 1}, 660)
+    for now in range(90, 661, 30):
+        ev.observe({"a": 2, "b": 1}, now)
     assert ev.change_rate["file_count"] == 0
+    assert ev.change_rate["observed_s"] == 600
 
 
 def test_poll_failure_does_not_publish_a_stale_sample(monkeypatch):
@@ -37,6 +39,8 @@ def test_poll_failure_does_not_publish_a_stale_sample(monkeypatch):
     monkeypatch.setattr(subprocess, "check_output", fail)
     assert poll(ev)["type"] == "sensor-offline"
     assert ev.change_rate is None
+    ev.observe({"a": 1}, 100)
+    assert ev.change_rate["observed_s"] == 0
 
 
 def test_sample_agrees_with_mass_change_alert():
@@ -45,6 +49,14 @@ def test_sample_agrees_with_mass_change_alert():
     alert = ev.observe({str(i): 1 for i in range(201)}, 30)
     assert alert["file_count"] == ev.change_rate["file_count"] == 201
     assert alert["window_s"] == ev.change_rate["window_s"] == 600
+
+
+def test_coverage_restarts_after_a_long_gap():
+    ev = Evaluator("app-01", "/srv/pubfiles")
+    ev.observe({"a": 0}, 0)
+    ev.observe({"a": 1}, 30)
+    ev.observe({"a": 1}, 100)
+    assert ev.change_rate["observed_s"] == 0
 
 
 def test_service_writes_samples_after_successful_polls(tmp_path, monkeypatch):

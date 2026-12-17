@@ -53,6 +53,8 @@ def test_all_fixture_samples_validate_against_change_rate_schema():
         {"window_s": 30},
         {"file_count": -1},
         {"file_count": "many"},
+        {"observed_s": 601},
+        {"observed_s": -1},
         {"vm": ""},
         {"extra": True},
     ],

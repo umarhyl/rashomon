@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import jsonschema
+import pytest
 
 from lib.wire import read_jsonl
 
@@ -83,6 +84,33 @@ def test_puller_tolerates_missing_change_rate_spool(tmp_path):
     assert not (dest / "change-rate" / "change-rate.jsonl").exists()
 
 
+@pytest.mark.parametrize("ts", ["not-a-date", "2026-12-17T00:00:00", "2026-20-01T00:00:00Z"])
+def test_invalid_timestamps_are_rejected(ts):
+    from dash.puller import valid_record
+    assert not valid_record(_sample(ts, 1), "change_rate.json")
+
+
+def test_cache_and_api_limit_history_without_touching_source(tmp_path):
+    from dash.puller import ingest_local
+    from dash.app import create_app
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    samples = [_sample(_utc(now - timedelta(seconds=30 * i)), i) for i in range(150)]
+    m3 = tmp_path / "m3"
+    m3.mkdir()
+    source = m3 / "change-rate.jsonl"
+    source.write_text("".join(json.dumps(r) + "\n" for r in samples), encoding="utf-8")
+    root = tmp_path / "rrb"
+    ingest_local(m3, root)
+    ingest_local(m3, root)
+    cached = read_jsonl(root / "change-rate" / "change-rate.jsonl")
+    assert len(cached) == 120
+    assert len(source.read_text().splitlines()) == 150
+    change = create_app(root).test_client().get("/api/change-rate").get_json()
+    assert len(change["samples"]) == 120
+    assert change["latest"]["ts"] == _utc(now)
+
+
 def test_api_serves_fresh_change_rate_series(tmp_path):
     from dash.app import create_app
 
@@ -125,6 +153,15 @@ def test_api_marks_old_change_rate_samples_stale(tmp_path):
     assert change["reason"]
     assert change["samples"] == [old]
     assert change["age_seconds"] >= 600
+
+
+def test_api_exposes_observation_coverage(tmp_path):
+    from dash.app import create_app
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    _write_samples(tmp_path, [{**_sample(_utc(now), 3), "observed_s": 30}])
+    change = create_app(tmp_path).test_client().get("/api/change-rate").get_json()
+    assert change["observed_s"] == 30
 
 
 def test_api_skips_invalid_change_rate_records_and_reports_unavailable(tmp_path):

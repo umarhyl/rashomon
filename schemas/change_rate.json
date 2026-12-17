@@ -11,7 +11,8 @@
     "watched_tree": {"type": "string", "minLength": 1},
     "ts": {"type": "string", "format": "date-time"},
     "window_s": {"const": 600},
-    "file_count": {"type": "integer", "minimum": 0}
+    "file_count": {"type": "integer", "minimum": 0},
+    "observed_s": {"type": "integer", "minimum": 0, "maximum": 600}
   },
   "additionalProperties": false
 }

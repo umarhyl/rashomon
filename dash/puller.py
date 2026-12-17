@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import tempfile
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
@@ -26,6 +28,8 @@ from lib.wire import atomic_publish
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMAS = ROOT / "schemas"
+CHANGE_RATE_LIMIT = 120
+CHANGE_RATE_READ_BYTES = 1024 * 1024
 
 SNAP_HOST = "bkup-01"
 SNAP_REMOTE_DIR = "/snapshots"
@@ -45,11 +49,23 @@ HOST_ALIASES = {
 @lru_cache(maxsize=None)
 def _validator(schema_name: str) -> jsonschema.protocols.Validator:
     schema = json.loads((SCHEMAS / schema_name).read_text(encoding="utf-8"))
-    return jsonschema.Draft202012Validator(schema)
+    return jsonschema.Draft202012Validator(
+        schema, format_checker=jsonschema.FormatChecker() if schema_name == "change_rate.json" else None
+    )
 
 
 def valid_record(record, schema_name: str) -> bool:
-    return isinstance(record, dict) and _validator(schema_name).is_valid(record)
+    if not isinstance(record, dict) or not _validator(schema_name).is_valid(record):
+        return False
+    if schema_name == "change_rate.json":
+        ts = record["ts"]
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})", ts):
+            return False
+        try:
+            datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        except ValueError:
+            return False
+    return True
 
 
 def _canonical(record: dict) -> str:
@@ -90,11 +106,10 @@ def _write_jsonl_atomic(path: Path, records: list[dict]) -> None:
 
 
 def _merge_jsonl(source_records: list[dict], dest_path: Path, schema_name: str,
-                 sort_key=None) -> None:
+                 sort_key=None, limit=None) -> None:
     existing = [r for r in _read_jsonl_path(dest_path) if valid_record(r, schema_name)]
     seen = {_canonical(r) for r in existing}
     merged = list(existing)
-    changed = False
     for record in source_records:
         if not valid_record(record, schema_name):
             continue
@@ -103,11 +118,22 @@ def _merge_jsonl(source_records: list[dict], dest_path: Path, schema_name: str,
             continue
         seen.add(key)
         merged.append(record)
-        changed = True
-    if sort_key is not None and changed:
+    if sort_key is not None:
         merged.sort(key=sort_key)
-    if changed:
+    if limit is not None:
+        merged = merged[-limit:]
+    if merged != existing:
         _write_jsonl_atomic(dest_path, merged)
+
+
+def _read_tail(path: Path) -> bytes:
+    with path.open("rb") as stream:
+        stream.seek(0, os.SEEK_END)
+        size = stream.tell()
+        stream.seek(max(0, size - CHANGE_RATE_READ_BYTES))
+        if size > CHANGE_RATE_READ_BYTES:
+            stream.readline()  # Discard the partial first line.
+        return stream.read()
 
 
 def ingest_local(m3_dir, dest_root) -> None:
@@ -125,10 +151,11 @@ def ingest_local(m3_dir, dest_root) -> None:
     change_rate_src = m3 / "change-rate.jsonl"
     if change_rate_src.is_file():
         _merge_jsonl(
-            _parse_jsonl_bytes(change_rate_src.read_bytes()),
+            _parse_jsonl_bytes(_read_tail(change_rate_src)),
             dest / "change-rate" / "change-rate.jsonl",
             "change_rate.json",
-            sort_key=lambda r: (r.get("ts", ""), _canonical(r)),
+            sort_key=lambda r: (datetime.fromisoformat(r["ts"].replace("Z", "+00:00")), _canonical(r)),
+            limit=CHANGE_RATE_LIMIT,
         )
 
     deny_rows: list[dict] = []
