@@ -139,7 +139,9 @@ phase_verify() {
 }
 
 case "${1:-}" in
+  deploy)       phase_deploy ;;
   attack)       phase_attack ;;
+  attack-and-deploy) phase_deploy; phase_attack ;;
   abort)        phase_abort ;;
   recover)      shift; phase_recover "$@" ;;
   recover-push) phase_recover_push ;;
@@ -148,7 +150,9 @@ case "${1:-}" in
     cat <<'USAGE'
 drill-full-cycle.sh — rehearsal/drill automation (operator-gated phases)
 
-  attack                      scp simulators first, then: encrypt both decoy trees
+  deploy                      scp both simulators to /tmp on app-01 and db-01
+  attack                      encrypt both decoy trees (requires deploy first)
+  attack-and-deploy           deploy + attack in one command
   abort                       ABORT flags both hosts, stop+mask restic-backup
   recover <snap-app> <snap-db> extract clean trees from pre-attack snapshots
   recover-push                push restored trees + remount/verify the app bind (E-20)
