@@ -49,11 +49,13 @@
 
 **Goal:** Show unsuppressible mgmt-zone detection (≤120 s), verbatim `P-5a` alert, and fail-safe backup abort + quarantine (`P-5c`).
 
-1. **M3 (Launch sanctioned demo strain — 45 s):**
+1. **M3 (Launch sanctioned demo strains — 60 s):**
    - State aloud the honest scope of `cryptlock_lite.py`: AES-256-GCM on `/srv/pubfiles`, renames to `*.cryptlock`, drops `README_DEMO.txt` (*SANCTIONED CLASS-PROJECT DEMO STRAIN*). No persistence, no C2, no lateral movement, no anti-analysis.
    - Run `cryptlock_lite.py` as app user on `app-01` (>200 files modified).
-2. **M3 + M4 (Detection & Alert — 90 s):**
-   - Point to Dashboard Panel 2 (change-rate sparkline crossing the 200-files/10-min policy red line) and Panel 3 (Alert Feed).
+   - Run `dbdump_shred_lite.py` on `db-01` (same safety envelope, pinned to `/srv/dbdumps`) — attack BOTH watched trees.
+2. **M3 + M4 (Detection & Alert — 100 s):**
+   - Point to Dashboard Panel 2 (change-rate sparkline crossing the 200-files/10-min policy red line for app-01) and Panel 3 (Alert Feed).
+   - **The honest asymmetry (D-21), say it out loud:** db-01's watched tree holds 3 dump files — its ~8 change events are correctly BELOW the 200/10-min threshold. The change-rate stream carries BOTH VMs (dual monitoring is live), and the evaluator refusing to fire on 8 changes is the system NOT being a noise machine: an admin rotating two dumps must never trigger a ransomware response.
    - Highlight: detection authority is `mgmt-01` evaluator pulling full-listing diffs every ≤30 s (not a killable prod daemon).
    - Show `P-5a` `mass-change` alert arriving within ≤120 s with **verbatim policy text** and **MATCH ✓** (`[E-11]`).
 3. **M2 (Fail-safe Abort — 75 s):**

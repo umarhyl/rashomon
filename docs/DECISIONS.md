@@ -148,3 +148,16 @@ React dashboard. Flask remains a loopback-only, read-only JSON API, and the
 existing puller and evaluator remain in place. Infinity compares alert and
 policy strings server-side; this deviates from the original browser-side
 MATCH requirement and must be disclosed. MFA for Grafana access is pending.
+
+| D-21 | 2026-12-17 | **db-01 attack asymmetry accepted (Option B).** The
+demo attacks BOTH watched trees, but db-01's watched tree holds only 3 dump
+files: the shredder produces ~8 change events, correctly BELOW the frozen
+P-5a threshold (200 files/10 min — hardcoded in `services/evaluator/__init__.py`,
+deliberately not tunable). Rejected: growing a db decoy tree to trip the
+threshold (cost + a fake-feeling demo the night before) and per-vm threshold
+tuning (dishonest detector). Accepted framing: the db attack demonstrates
+(1) dual-tree monitoring is live (change-rate stream carries both VMs),
+(2) the evaluator is NOT a noise machine — 8 changes is indistinguishable
+from an admin rotating dumps and correctly does not trip ransomware response,
+(3) recovery still restores both trees from immutable backup regardless.
+Found in E-21 finding 1; presented honestly in the demo narrative.
