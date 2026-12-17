@@ -45,8 +45,29 @@ gate() {  # gate <message> — operator confirmation for destructive steps
   fi
 }
 
+REPO_TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+vm_push() {  # vm_push <host-alias> <local-file> — scp via the mgmt-01 jump
+  scp -q "$2" "$1:/tmp/" || { echo "scp to $1 failed"; exit 1; }
+}
+
+phase_deploy() {
+  echo "[$(TS)] PHASE 0: DEPLOY simulators (scp via mgmt-01; no execution)"
+  vm_push app-01 "$REPO_TOOLS/cryptlock_lite.py"
+  vm_push db-01   "$REPO_TOOLS/dbdump_shred_lite.py"
+  echo "repo:  cryptlock $(sha256sum "$REPO_TOOLS/cryptlock_lite.py" | cut -d" " -f1)"
+  echo "repo:  dbdump  $(sha256sum "$REPO_TOOLS/dbdump_shred_lite.py" | cut -d" " -f1)"
+  ssh -o BatchMode=yes app-01 "sha256sum /tmp/cryptlock_lite.py" 2>/dev/null
+  ssh -o BatchMode=yes db-01   "sha256sum /tmp/dbdump_shred_lite.py" 2>/dev/null
+  echo "[$(TS)] PHASE 0 done. Simulators staged in /tmp on both VMs."
+}
+
 phase_attack() {
   echo "[$(TS)] PHASE 1: ATTACK (operator-gated; simulators are decoy-only)"
+  [[ -n "$(ssh -o BatchMode=yes app-01 'ls /tmp/cryptlock_lite.py 2>/dev/null' 2>/dev/null)" ]] \
+    || { echo "cryptlock not staged on app-01 — run deploy first"; exit 1; }
+  [[ -n "$(ssh -o BatchMode=yes db-01 'ls /tmp/dbdump_shred_lite.py 2>/dev/null' 2>/dev/null)" ]] \
+    || { echo "dbdump-shred not staged on db-01 — run deploy first"; exit 1; }
   gate "This will encrypt /srv/pubfiles AND /srv/dbdumps decoy trees. Proceed?"
   az account set --subscription $HUB_SUB
   az vm run-command invoke "${APP_VM[@]}" --command-id RunShellScript --scripts \
