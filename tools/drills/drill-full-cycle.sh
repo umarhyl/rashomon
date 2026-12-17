@@ -45,8 +45,29 @@ gate() {  # gate <message> — operator confirmation for destructive steps
   fi
 }
 
+REPO_TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+vm_push() {  # vm_push <host-alias> <local-file> — scp via the mgmt-01 jump
+  scp -q "$2" "$1:/tmp/" || { echo "scp to $1 failed"; exit 1; }
+}
+
+phase_deploy() {
+  echo "[$(TS)] PHASE 0: DEPLOY simulators (scp via mgmt-01; no execution)"
+  vm_push app-01 "$REPO_TOOLS/cryptlock_lite.py"
+  vm_push db-01   "$REPO_TOOLS/dbdump_shred_lite.py"
+  echo "repo:  cryptlock $(sha256sum "$REPO_TOOLS/cryptlock_lite.py" | cut -d" " -f1)"
+  echo "repo:  dbdump  $(sha256sum "$REPO_TOOLS/dbdump_shred_lite.py" | cut -d" " -f1)"
+  ssh -o BatchMode=yes app-01 "sha256sum /tmp/cryptlock_lite.py" 2>/dev/null
+  ssh -o BatchMode=yes db-01   "sha256sum /tmp/dbdump_shred_lite.py" 2>/dev/null
+  echo "[$(TS)] PHASE 0 done. Simulators staged in /tmp on both VMs."
+}
+
 phase_attack() {
   echo "[$(TS)] PHASE 1: ATTACK (operator-gated; simulators are decoy-only)"
+  [[ -n "$(ssh -o BatchMode=yes app-01 'ls /tmp/cryptlock_lite.py 2>/dev/null' 2>/dev/null)" ]] \
+    || { echo "cryptlock not staged on app-01 — run deploy first"; exit 1; }
+  [[ -n "$(ssh -o BatchMode=yes db-01 'ls /tmp/dbdump_shred_lite.py 2>/dev/null' 2>/dev/null)" ]] \
+    || { echo "dbdump-shred not staged on db-01 — run deploy first"; exit 1; }
   gate "This will encrypt /srv/pubfiles AND /srv/dbdumps decoy trees. Proceed?"
   az account set --subscription $HUB_SUB
   az vm run-command invoke "${APP_VM[@]}" --command-id RunShellScript --scripts \
@@ -62,10 +83,10 @@ phase_abort() {
   echo "[$(TS)] PHASE 3: ABORT"
   az account set --subscription $HUB_SUB
   az vm run-command invoke "${APP_VM[@]}" --command-id RunShellScript --scripts \
-    "sudo touch /srv/agent/ABORT && echo APP_ABORT_SET $(TS)"
+    "sudo touch /srv/agent/ABORT && echo APP_ABORT_SET $(date -u +%FT%T.%3NZ)"
   az account set --subscription $PEER_SUB
   az vm run-command invoke "${BKUP_VM[@]}" --command-id RunShellScript --scripts \
-    "sudo touch /srv/agent/ABORT && systemctl stop restic-backup.service && systemctl mask restic-backup.service && echo BKUP_ABORT_SET $(TS)"
+    "sudo touch /srv/agent/ABORT && systemctl stop restic-backup.service && systemctl mask --runtime restic-backup.service && echo BKUP_ABORT_SET $(date -u +%FT%T.%3NZ)"
   echo "[$(TS)] PHASE 3 done."
 }
 
@@ -104,7 +125,8 @@ phase_recover_push() {
     umount /srv/sftp/pubfiles 2>/dev/null || umount -l /srv/sftp/pubfiles 2>/dev/null || true
     mount --bind /srv/pubfiles /srv/sftp/pubfiles
     mount -o remount,bind,ro /srv/sftp/pubfiles
-    n=\$(ls /srv/sftp/pubfiles | wc -l); echo \"BIND_ENTRIES=\$n\"; [[ \$n -gt 0 ]]
+    n=\$(ls /srv/sftp/pubfiles | wc -l); echo \"BIND_ENTRIES=\$n\"
+    [ \"\$n\" -gt 0 ] || { echo \"VERIFY_FAIL: app bind mount empty after recovery (\$n entries)\"; exit 1; }
   " --query 'value[0].message' -o tsv
   az vm run-command invoke "${DB_VM[@]}" --command-id RunShellScript --scripts "
     set -e
@@ -120,26 +142,35 @@ phase_verify() {
   az vm run-command invoke "${BKUP_VM[@]}" --command-id RunShellScript --scripts "
     set -e
     rm -f /srv/agent/ABORT
-    systemctl unmask restic-backup.service
+    systemctl unmask --runtime restic-backup.service 2>/dev/null || true
+    systemctl unmask restic-backup.service 2>/dev/null || true
+    systemctl daemon-reload
     systemctl start restic-backup.service
-    sleep 3
-    # CONTENT assertion: the newest snapshot must hold files, not directories only
+    sleep 5
+    state=\$(systemctl is-active restic-backup.service || true)
+    echo \"BACKUP_SERVICE_STATE=\$state\"
+    [ \"\$state\" = \"active\" ] || [ \"\$state\" = \"activating\" ] || { echo \"VERIFY_FAIL: backup service did not start (\$state)\"; exit 1; }
+    systemctl is-active --quiet restic-backup.service && sleep 8
+    # CONTENT assertion: the newest snapshot must hold files, not dirs only
     entries=\$(restic -r /srv/restic/prod-01 --password-file /etc/restic/prod-01.pwd ls latest 2>/dev/null | wc -l)
-    echo \"NEWEST_SNAPSHOT_ENTRIES=\$entries\"; [[ \$entries -gt 100 ]]
-    systemctl start worm-copy.service; sleep 10
+    echo \"NEWEST_SNAPSHOT_ENTRIES=\$entries\"
+    [ \"\$entries\" -gt 100 ] || { echo \"VERIFY_FAIL: newest snapshot content below floor (\$entries)\"; exit 1; }
+    systemctl start worm-copy.service; sleep 15
     tail -3 /var/log/rrb/restic-wrapper.jsonl
-    echo VERIFY_DONE $(TS)
+    echo VERIFY_DONE \$(date -u +%FT%T.%3NZ)
   " --query 'value[0].message' -o tsv
   az account set --subscription $HUB_SUB
   az vm run-command invoke "${APP_VM[@]}" --command-id RunShellScript --scripts \
-    "rm -f /srv/agent/ABORT /tmp/cryptlock_lite.py /tmp/dbdump_shred_lite.py /tmp/pubfiles-clean.tar.gz; ls /srv/agent/ABORT 2>/dev/null || echo APP_CLEAN $(TS)"
+    "rm -f /srv/agent/ABORT /tmp/cryptlock_lite.py /tmp/dbdump_shred_lite.py /tmp/pubfiles-clean.tar.gz; ls /srv/agent/ABORT 2>/dev/null || echo APP_CLEAN $(date -u +%FT%T.%3NZ)"
   az vm run-command invoke "${DB_VM[@]}" --command-id RunShellScript --scripts \
-    "rm -f /tmp/dbdump_shred_lite.py /tmp/dbdumps-clean.tar.gz; echo DB_CLEAN $(TS)"
+    "rm -f /tmp/dbdump_shred_lite.py /tmp/dbdumps-clean.tar.gz; echo DB_CLEAN $(date -u +%FT%T.%3NZ)"
   echo "[$(TS)] PHASE 5 done — drill artifacts cleaned (encrypted evidence archived in *-drill-evidence/)."
 }
 
 case "${1:-}" in
+  deploy)       phase_deploy ;;
   attack)       phase_attack ;;
+  attack-and-deploy) phase_deploy; phase_attack ;;
   abort)        phase_abort ;;
   recover)      shift; phase_recover "$@" ;;
   recover-push) phase_recover_push ;;
@@ -148,7 +179,9 @@ case "${1:-}" in
     cat <<'USAGE'
 drill-full-cycle.sh — rehearsal/drill automation (operator-gated phases)
 
-  attack                      scp simulators first, then: encrypt both decoy trees
+  deploy                      scp both simulators to /tmp on app-01 and db-01
+  attack                      encrypt both decoy trees (requires deploy first)
+  attack-and-deploy           deploy + attack in one command
   abort                       ABORT flags both hosts, stop+mask restic-backup
   recover <snap-app> <snap-db> extract clean trees from pre-attack snapshots
   recover-push                push restored trees + remount/verify the app bind (E-20)
