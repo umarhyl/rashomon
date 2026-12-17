@@ -47,6 +47,9 @@ def dashboard():
         ("Denied / blocked", "/api/deny",
          '.deny | reverse | .[:50] | map({ts, source, action, src, dst, result, detail})', "table", 0, 27, 24, 9),
         ("Latest restore", "/api/restore", '[.progress]', "table", 0, 36, 24, 7),
+        ("Backup integrity events", "/api/backup-events",
+         '.events | reverse | .[:50] | map({detected_at, vm, snapshot_id, status, expected_files, matched_files, missing_files, changed_files, extra_files, baseline_sha256})',
+         "table", 0, 43, 24, 8),
     ]
     panels = []
     for number, (title, url, selector, kind, x, y, width, height) in enumerate(definitions, 1):

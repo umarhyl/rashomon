@@ -12,6 +12,7 @@ from lib.wire import append_jsonl
 from services.abort_helper import deliver
 from services.deny_alerts import publish
 from services.evaluator import Evaluator, _utc
+from services.evaluator.backup_events import publish_checks
 
 LISTING_HOSTS = {"app-01": "rrb-app-listing", "db-01": "rrb-db-listing"}
 
@@ -101,6 +102,10 @@ def run(output=None):
                         print(f"change-rate publish failed: {error}", file=sys.stderr, flush=True)
             for name in ("fw.jsonl", "azure.jsonl"):
                 publish(Path(output).with_name(name), Path(output))
+            try:
+                publish_checks(Path("/var/lib/rrb/snapshots"), Path(output).with_name("backup-events.jsonl"))
+            except (OSError, ImportError, ValueError) as error:
+                print(f"backup event publish failed: {error}", file=sys.stderr, flush=True)
         time.sleep(max(0, 30 - (time.monotonic() - start)))
 
 

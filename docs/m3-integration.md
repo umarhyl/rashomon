@@ -240,3 +240,22 @@ evidence.
   write remains to be tested in a coordinated drill with M2.
 - [ ] M4: confirm puller access and verify the published alert and deny records
   render under the dashboard account without access to M3 credentials.
+# Snapshot content status (E-20)
+
+The backup snapshot cache first checks whether the latest generation contains
+regular files. It also restores each new snapshot to temporary storage with
+`restic restore --verify`, then compares every file path and SHA-256 with the
+team-approved E-08 manifest under `/etc/rrb/baselines/{app-01,db-01}.sha256`.
+The check reports matching, missing, changed and extra files, or a verification
+error. It reserves disk space and removes the temporary restore afterward.
+Results are cached per snapshot and baseline hash; errors are retried.
+
+The dashboard puller transfers `backup-check/1` observations to mgmt; the
+evaluator publishes validated, deduplicated `backup-event/1` records, which the
+dashboard exposes separately from policy-backed `alert/1` records. This does
+not change the frozen policy or send an external notification. A match proves
+only that the snapshot matches that baseline; legitimate data changes require a
+new reviewed baseline, and restore from WORM still needs its own drill.
+Keep the manifests root-owned and update them only after the team verifies and
+records the legitimate new state; otherwise a compromised source could be
+accepted as the new reference. The event records the exact baseline SHA-256.

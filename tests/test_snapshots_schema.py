@@ -89,6 +89,7 @@ def test_producer_writes_snap1_from_fake_restic():
         fake = td / "restic"
         fake.write_text(
             "#!/bin/sh\n"
+            "case \" $* \" in *' ls '*) printf '%s\\n' '{\"struct_type\":\"snapshot\"}' '{\"struct_type\":\"node\",\"type\":\"file\"}'; exit 0;; esac\n"
             "cat <<'JSON'\n"
             '[{"id":"aaaa1111","time":"2026-12-14T00:00:00Z","tags":["scheduled"],"paths":["/mnt/pull/app-01"]},'
             ' {"id":"bbbb2222","time":"2026-12-14T01:00:00Z","tags":["scheduled"],"paths":["/mnt/pull/app-01"]}]\n'
@@ -136,6 +137,7 @@ def test_producer_uses_no_lock_so_readonly_repo_works():
         fake.write_text(
             "#!/bin/sh\n"
             f'printf "%s\\n" "$@" > {args_file}\n'
+            "case \" $* \" in *' ls '*) printf '%s\\n' '{\"struct_type\":\"snapshot\"}' '{\"struct_type\":\"node\",\"type\":\"file\"}'; exit 0;; esac\n"
             "cat <<'JSON'\n"
             '[{"id":"aaaa1111","time":"2026-12-14T00:00:00Z","tags":["scheduled"]},'
             ' {"id":"bbbb2222","time":"2026-12-14T01:00:00Z","tags":["scheduled"]}]\n'

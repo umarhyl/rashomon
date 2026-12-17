@@ -7,6 +7,7 @@ lines, and never publishes schema-invalid records.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import jsonschema
@@ -117,6 +118,20 @@ def test_pull_snapshots_skips_invalid_payload(tmp_path):
     dest = tmp_path / "rrb"
     pull_snapshots(FakeSource(files), dest)
     assert not (dest / "snapshots" / "snap-db-01.json").exists()
+
+
+def test_pull_backup_check_validates_and_maps_repo_name(tmp_path):
+    from dash.puller import pull_snapshots
+    check = {"schema": "backup-check/1", "vm": "app-01", "snapshot_id": "abc",
+             "baseline_sha256": "a" * 64, "detected_at": "2026-12-17T00:00:00Z",
+             "status": "verified", "expected_files": 1, "matched_files": 1,
+             "missing_files": 0, "changed_files": 0, "extra_files": 0}
+    source = FakeSource({("bkup-01", "/snapshots/check-prod-01.json"): json.dumps(check).encode()})
+    pull_snapshots(source, tmp_path)
+    path = tmp_path / "snapshots/check-app-01.json"
+    assert json.loads(path.read_text()) == check
+    if os.name != "nt":
+        assert path.stat().st_mode & 0o040
 
 
 def test_pull_restore_stream_validates_records(tmp_path):

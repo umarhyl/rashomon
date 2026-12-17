@@ -15,7 +15,7 @@ def test_dashboard_queries_all_existing_contracts_and_policy_comparison():
     panels = result["panels"]
     queries = [target for panel in panels for target in panel.get("targets", [])]
     assert {q["url"].removeprefix("https://127.0.0.1:8443") for q in queries} == {
-        "/api/snapshots", "/api/change-rate", "/api/alerts", "/api/deny", "/api/restore"
+        "/api/snapshots", "/api/change-rate", "/api/alerts", "/api/deny", "/api/restore", "/api/backup-events"
     }
     assert all(q["parser"] == "jq-backend" and q["source"] == "url" for q in queries)
     alert = next(q for q in queries if q["url"].endswith("/api/alerts"))

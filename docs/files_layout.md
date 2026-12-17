@@ -14,6 +14,8 @@ from the original browser-side MATCH design.
   deny/deny.jsonl                # DENIED/BLOCKED rows (fw drops + blob denials)
   snapshots/snap-app-01.json     # snap/1 caches (one per prod host)
   snapshots/snap-db-01.json
+  snapshots/check-{app,db}-01.json # backup-check/1 observations
+  backup-events/backup-events.jsonl # backup-event/1 from mgmt evaluator
   ledger/ledger-app-01.jsonl     # sensor event ledger (visual feed; optional)
   ledger/hb-app-01.jsonl         # hb/1 heartbeats (optional sensor)
   restore/restore-latest.jsonl   # restore/1 event stream (RTO authority)

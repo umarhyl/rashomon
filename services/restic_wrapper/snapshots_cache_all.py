@@ -10,6 +10,7 @@ from typing import List, Optional
 
 from .config import load_config
 from .snapshots_cache import build_snapshot_cache
+from .content_verify import publish_check
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -28,7 +29,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     restic_bin = cfg.get("restic_bin", "restic")
     rc_all = 0
     for b in cfg.get("batches", []):
-        vm = b.get("vm") or b.get("name")
+        vm = b.get("vm") or ("app-01" if b.get("name") == "prod-01" else b.get("name"))
         name = b.get("name")
         out = os.path.join(out_dir, f"snap-{name}.json")
         rc = build_snapshot_cache(
@@ -40,6 +41,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
         if rc != 0:
             rc_all = rc
+        try:
+            result = publish_check(restic_bin, b["repo"], b["password_file"], vm, b["mount"],
+                                   os.path.join("/etc/rrb/baselines", f"{vm}.sha256"), out,
+                                   os.path.join(out_dir, f"check-{name}.json"))
+            if result["status"] != "verified":
+                rc_all = 1
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"snapshot verification failed for {vm}: {type(error).__name__}", file=sys.stderr)
+            rc_all = 1
     return rc_all
 
 
