@@ -157,9 +157,23 @@ exposing service credentials. Flask reads only the destination tree. Alert
 text comes from the policy renderer and is compared with the recorded text
 at render time, as specified in the PRD.
 
-The current evaluator emits alerts when conditions trip. It does not publish
-a continuous change-rate series. M4 should treat that panel as unavailable
-until a schema-shaped source and its producer are agreed and tested.
+The evaluator writes `change-rate/1` records to
+`/var/lib/rrb-m3/change-rate.jsonl` after each successful comparison of two
+complete listings (normally every 30 seconds). The contract is
+[`schemas/change_rate.json`](../schemas/change_rate.json): `ts` is the UTC
+observation time, and `file_count` is the number of distinct paths changed in
+the preceding 600 seconds, using the same rolling window as the mass-change
+alert. The threshold is strictly greater than 200; the graph's reference line
+is 200. Repeated changes to one path count once in the window. No sample is
+written for the initial baseline or a failed listing. The window starts empty
+when the evaluator restarts, so early samples cover only time observed since
+that restart. A write failure is logged without stopping detection or abort.
+
+M4 needs to validate and ingest this stream via the puller and mark old data
+as stale when new samples stop arriving; the producer alone does not make the
+dashboard panel live. The existing puller service has read access via the
+`rrb-m3` group. Deploying this producer and verifying access on the VM are
+separate steps.
 In service mode the evaluator also reads the two local deny spools after
 processing the listing and any abort request. It appends `fw-drop` alerts
 for firewall denials and `blob-delete-attempt` alerts for denied blob or
