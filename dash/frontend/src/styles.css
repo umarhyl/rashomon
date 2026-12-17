@@ -77,6 +77,11 @@ h3 { font-size: .71rem; color: #b9cbd4; letter-spacing: .09em; text-transform: u
 .policy-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .policy-grid p { margin: 4px 0 0; color: #d0dbe0; font-size: .73rem; line-height: 1.55; }
 .timeline { margin: 12px 0 0; padding-left: 20px; color: #b6c8d0; font-size: .72rem; line-height: 1.65; max-height: 190px; overflow: auto; overflow-wrap: anywhere; }
+.sparkline { display: block; width: 100%; height: 120px; margin: 10px 0 6px; background: #0d171e; border: 1px solid var(--border); border-radius: 8px; }
+.sparkline .sparkline-line { stroke: var(--accent); stroke-width: 2; fill: none; }
+.sparkline .threshold-line { stroke: red; stroke-width: 1.5; stroke-dasharray: 4 4; }
+.panel-change .row + .sparkline { margin-top: 12px; }
+.panel-change .badge.warn { background: #3c3020; color: #f5d38d; border-color: #6b5530; }
 .footer { margin-top: 35px; padding-top: 16px; border-top: 1px solid #26343c; display: flex; justify-content: space-between; gap: 10px; color: #99abb6; font-size: .6rem; letter-spacing: .1em; }
 @media (max-width: 1050px) { .dashboard { padding: 30px 24px; } .app-shell { grid-template-columns: 190px minmax(0, 1fr); } .metric { padding: 17px 15px; } .grid { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .app-shell { display: block; } .sidebar { padding: 14px 16px; border-right: 0; border-bottom: 1px solid #26323b; } .brand { padding: 0; } .brand-mark { width: 32px; height: 32px; } .nav-label, .sidebar-foot { display: none; } .navigation { display: flex; margin-top: 12px; overflow-x: auto; } .navigation a { padding: 8px 10px; white-space: nowrap; } .navigation a span { display: none; } .dashboard { padding: 25px 16px; } .topbar { display: block; margin-bottom: 24px; } .updated { margin-top: 18px; } .overview-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); margin-bottom: 28px; } .metric:nth-child(3) { border-left: 0; } .metric:nth-child(n+3) { border-top: 1px solid var(--border); } .section-title { align-items: start; } .section-title > span { max-width: 110px; text-align: right; } .policy-grid { grid-template-columns: 1fr; gap: 4px; } .footer { flex-wrap: wrap; } }

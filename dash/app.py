@@ -21,6 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC_DIR = ROOT / "dash" / "static"
 RTO_TARGET_S = 1800
 RPO_FRESH_S = 24 * 60 * 60
+CHANGE_RATE_THRESHOLD_FILES = 200
+CHANGE_RATE_WINDOW_S = 600
+CHANGE_RATE_STALE_S = 90
 
 
 def _utc_now() -> datetime:
@@ -87,15 +90,58 @@ def _load_snapshots(root: Path, now: datetime) -> dict:
     return {"sources": sources}
 
 
-def _load_change_rate() -> dict:
+def _load_change_rate(root: Path, now: datetime | None = None) -> dict:
+    if now is None:
+        now = _utc_now()
+    records = _read_jsonl(root / "change-rate" / "change-rate.jsonl")
+    samples = [
+        record for record in records
+        if valid_record(record, "change_rate.json")
+    ]
+    samples.sort(key=lambda r: (r.get("ts", ""), json.dumps(r, sort_keys=True)))
+    base = {
+        "threshold_files": CHANGE_RATE_THRESHOLD_FILES,
+        "window_s": CHANGE_RATE_WINDOW_S,
+    }
+    if not samples:
+        return {
+            **base,
+            "available": False,
+            "stale": False,
+            "reason": (
+                "No change-rate samples yet "
+                "(M3 producer writes /var/lib/rrb-m3/change-rate.jsonl)."
+            ),
+            "samples": [],
+            "latest": None,
+            "latest_ts": None,
+            "file_count": None,
+            "age_seconds": None,
+        }
+
+    latest = samples[-1]
+    latest_ts = latest["ts"]
+    latest_dt = _parse_ts(latest_ts)
+    age = None
+    if latest_dt is not None:
+        age = max(0, int((now - latest_dt).total_seconds()))
+    stale = age is None or age > CHANGE_RATE_STALE_S
+    reason = None
+    if stale:
+        if age is None:
+            reason = "Latest change-rate sample has an unreadable timestamp."
+        else:
+            reason = f"Latest change-rate sample is {age}s old; producer may be stale."
     return {
-        "available": False,
-        "reason": (
-            "No schema-shaped producer for a continuous change-rate series yet "
-            "(M3 handoff: treat this panel as unavailable until agreed and tested)."
-        ),
-        "threshold_files": 200,
-        "window_s": 600,
+        **base,
+        "available": True,
+        "stale": stale,
+        "reason": reason,
+        "samples": samples,
+        "latest": latest,
+        "latest_ts": latest_ts,
+        "file_count": latest["file_count"],
+        "age_seconds": age,
     }
 
 
@@ -191,7 +237,7 @@ def dashboard_state(root: Path) -> dict:
     return {
         "generated_at": _iso(now),
         "snapshots": _load_snapshots(root, now),
-        "change_rate": _load_change_rate(),
+        "change_rate": _load_change_rate(root, now),
         "alerts": _load_alerts(root),
         "deny": _load_deny(root),
         "restore": _load_restore(root),
@@ -228,7 +274,7 @@ def create_app(data_root=None) -> Flask:
 
     @app.get("/api/change-rate")
     def api_change_rate():
-        return jsonify(_load_change_rate())
+        return jsonify(_load_change_rate(root, _utc_now()))
 
     @app.get("/api/alerts")
     def api_alerts():

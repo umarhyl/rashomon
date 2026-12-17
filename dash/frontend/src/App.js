@@ -50,8 +50,68 @@ function SnapshotsPanel({ snapshots }) {
   );
 }
 
+const SPARK_WIDTH = 320;
+const SPARK_HEIGHT = 120;
+const SPARK_PAD_X = 8;
+const SPARK_PAD_TOP = 8;
+const SPARK_PAD_BOTTOM = 8;
+
+function ChangeRateSparkline({ samples, threshold }) {
+  const values = samples.map((sample) => Number(sample.file_count) || 0);
+  const yMax = Math.max(threshold, ...values, 1) * 1.15;
+  const plotWidth = SPARK_WIDTH - SPARK_PAD_X * 2;
+  const plotHeight = SPARK_HEIGHT - SPARK_PAD_TOP - SPARK_PAD_BOTTOM;
+  const xAt = (index) =>
+    samples.length <= 1
+      ? SPARK_PAD_X + plotWidth / 2
+      : SPARK_PAD_X + (index / (samples.length - 1)) * plotWidth;
+  const yAt = (value) =>
+    SPARK_PAD_TOP + (1 - Math.min(value, yMax) / yMax) * plotHeight;
+  const points = values
+    .map((value, index) => `${xAt(index).toFixed(1)},${yAt(value).toFixed(1)}`)
+    .join(" ");
+  const thresholdY = yAt(threshold).toFixed(1);
+  return h(
+    "svg",
+    {
+      className: "sparkline",
+      "data-testid": "change-rate-sparkline",
+      viewBox: `0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`,
+      role: "img",
+      "aria-label": `Live change rate with red threshold line at ${threshold} files`,
+    },
+    h("line", {
+      className: "threshold-line",
+      "data-testid": "change-rate-threshold",
+      "data-threshold": threshold,
+      x1: SPARK_PAD_X,
+      x2: SPARK_WIDTH - SPARK_PAD_X,
+      y1: thresholdY,
+      y2: thresholdY,
+      stroke: "red",
+      strokeWidth: 1.5,
+      strokeDasharray: "4 4",
+    }),
+    h("polyline", {
+      className: "sparkline-line",
+      "data-testid": "change-rate-series",
+      fill: "none",
+      stroke: "#7ef0a8",
+      strokeWidth: 2,
+      points,
+    })
+  );
+}
+
 function ChangeRatePanel({ changeRate }) {
   const available = changeRate?.available === true;
+  const samples =
+    available && Array.isArray(changeRate.samples) ? changeRate.samples : [];
+  const threshold = changeRate?.threshold_files ?? 200;
+  const windowS = changeRate?.window_s ?? 600;
+  const stale = changeRate?.stale === true;
+  const latestCount =
+    changeRate?.file_count ?? changeRate?.latest?.file_count ?? 0;
   return h(
     "section",
     { className: "panel panel-change", id: "detection", "data-testid": "panel-change-rate" },
@@ -60,18 +120,37 @@ function ChangeRatePanel({ changeRate }) {
       ? h(
           "div",
           null,
-          h("strong", null, changeRate.files_done ?? 0),
-          ` files in ${changeRate.window_s}s`
+          h(
+            "div",
+            { className: "row" },
+            h(
+              "span",
+              null,
+              h("strong", null, latestCount),
+              ` files in ${windowS}s`
+            ),
+            h(
+              "span",
+              { className: stale ? "badge warn" : "badge ok" },
+              stale ? "stale" : "live"
+            )
+          ),
+          h(ChangeRateSparkline, { samples, threshold }),
+          h(
+            "div",
+            { className: "muted small" },
+            `Red threshold line: ${threshold} files / ${windowS}s (${
+              Math.round(windowS / 60)
+            } min)`
+          )
         )
       : h("p", { className: "muted" }, "change rate panel unavailable"),
     h(
       "div",
       { className: "muted" },
-      `Threshold: more than ${changeRate?.threshold_files ?? 200} files / ${
-        changeRate?.window_s ?? 600
-      }s`
+      `Threshold: more than ${threshold} files / ${windowS}s`
     ),
-    !available && changeRate?.reason
+    changeRate?.reason
       ? h("p", { className: "muted small" }, changeRate.reason)
       : null
   );
