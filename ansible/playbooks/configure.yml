@@ -19,8 +19,9 @@
       ansible.builtin.apt:
         name: "{{ rrb_bkup_packages }}"
         state: present
-        update_cache: true
-        cache_valid_time: 3600
+        # bkup-01 has no apt-mirror egress by design (fw-01 allowlist:
+        # blob storage only); pinned packages are pre-staged fleet-wide
+        update_cache: false
 
     - name: Hold the pinned restic package
       ansible.builtin.dpkg_selections:
@@ -211,7 +212,27 @@
         - { path: /etc/rrb, mode: "0755" }
         - { path: /srv/sftp, mode: "0755" }
         - { path: /srv/sftp/.ssh, mode: "0755" }
-        - { path: "{{ rrb_sftp_mount_path }}", mode: "0755" }
+
+    - name: Check whether the prod read-only mount is already active
+      ansible.builtin.command:
+        argv:
+          - mountpoint
+          - -q
+          - "{{ rrb_sftp_mount_path }}"
+      register: rrb_sftp_mount_active
+      changed_when: false
+      failed_when: false
+
+    # an already-mounted read-only bind refuses chown; ownership was set
+    # before mounting and is immutable while mounted
+    - name: Create the SFTP mountpoint when not yet mounted
+      ansible.builtin.file:
+        path: "{{ rrb_sftp_mount_path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: rrb_sftp_mount_active.rc != 0
 
     - name: Install the backup public key as a forced, read-only SFTP key
       ansible.builtin.copy:
