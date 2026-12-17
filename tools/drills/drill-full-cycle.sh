@@ -83,10 +83,10 @@ phase_abort() {
   echo "[$(TS)] PHASE 3: ABORT"
   az account set --subscription $HUB_SUB
   az vm run-command invoke "${APP_VM[@]}" --command-id RunShellScript --scripts \
-    "sudo touch /srv/agent/ABORT && echo APP_ABORT_SET $(TS)"
+    "sudo touch /srv/agent/ABORT && echo APP_ABORT_SET $(date -u +%FT%T.%3NZ)"
   az account set --subscription $PEER_SUB
   az vm run-command invoke "${BKUP_VM[@]}" --command-id RunShellScript --scripts \
-    "sudo touch /srv/agent/ABORT && systemctl stop restic-backup.service && systemctl mask restic-backup.service && echo BKUP_ABORT_SET $(TS)"
+    "sudo touch /srv/agent/ABORT && systemctl stop restic-backup.service && systemctl mask --runtime restic-backup.service && echo BKUP_ABORT_SET $(date -u +%FT%T.%3NZ)"
   echo "[$(TS)] PHASE 3 done."
 }
 
@@ -125,7 +125,8 @@ phase_recover_push() {
     umount /srv/sftp/pubfiles 2>/dev/null || umount -l /srv/sftp/pubfiles 2>/dev/null || true
     mount --bind /srv/pubfiles /srv/sftp/pubfiles
     mount -o remount,bind,ro /srv/sftp/pubfiles
-    n=\$(ls /srv/sftp/pubfiles | wc -l); echo \"BIND_ENTRIES=\$n\"; [[ \$n -gt 0 ]]
+    n=\$(ls /srv/sftp/pubfiles | wc -l); echo \"BIND_ENTRIES=\$n\"
+    [ \"\$n\" -gt 0 ] || { echo \"VERIFY_FAIL: app bind mount empty after recovery (\$n entries)\"; exit 1; }
   " --query 'value[0].message' -o tsv
   az vm run-command invoke "${DB_VM[@]}" --command-id RunShellScript --scripts "
     set -e
@@ -141,21 +142,28 @@ phase_verify() {
   az vm run-command invoke "${BKUP_VM[@]}" --command-id RunShellScript --scripts "
     set -e
     rm -f /srv/agent/ABORT
-    systemctl unmask restic-backup.service
+    systemctl unmask --runtime restic-backup.service 2>/dev/null || true
+    systemctl unmask restic-backup.service 2>/dev/null || true
+    systemctl daemon-reload
     systemctl start restic-backup.service
-    sleep 3
-    # CONTENT assertion: the newest snapshot must hold files, not directories only
+    sleep 5
+    state=\$(systemctl is-active restic-backup.service || true)
+    echo \"BACKUP_SERVICE_STATE=\$state\"
+    [ \"\$state\" = \"active\" ] || [ \"\$state\" = \"activating\" ] || { echo \"VERIFY_FAIL: backup service did not start (\$state)\"; exit 1; }
+    systemctl is-active --quiet restic-backup.service && sleep 8
+    # CONTENT assertion: the newest snapshot must hold files, not dirs only
     entries=\$(restic -r /srv/restic/prod-01 --password-file /etc/restic/prod-01.pwd ls latest 2>/dev/null | wc -l)
-    echo \"NEWEST_SNAPSHOT_ENTRIES=\$entries\"; [[ \$entries -gt 100 ]]
-    systemctl start worm-copy.service; sleep 10
+    echo \"NEWEST_SNAPSHOT_ENTRIES=\$entries\"
+    [ \"\$entries\" -gt 100 ] || { echo \"VERIFY_FAIL: newest snapshot content below floor (\$entries)\"; exit 1; }
+    systemctl start worm-copy.service; sleep 15
     tail -3 /var/log/rrb/restic-wrapper.jsonl
-    echo VERIFY_DONE $(TS)
+    echo VERIFY_DONE \$(date -u +%FT%T.%3NZ)
   " --query 'value[0].message' -o tsv
   az account set --subscription $HUB_SUB
   az vm run-command invoke "${APP_VM[@]}" --command-id RunShellScript --scripts \
-    "rm -f /srv/agent/ABORT /tmp/cryptlock_lite.py /tmp/dbdump_shred_lite.py /tmp/pubfiles-clean.tar.gz; ls /srv/agent/ABORT 2>/dev/null || echo APP_CLEAN $(TS)"
+    "rm -f /srv/agent/ABORT /tmp/cryptlock_lite.py /tmp/dbdump_shred_lite.py /tmp/pubfiles-clean.tar.gz; ls /srv/agent/ABORT 2>/dev/null || echo APP_CLEAN $(date -u +%FT%T.%3NZ)"
   az vm run-command invoke "${DB_VM[@]}" --command-id RunShellScript --scripts \
-    "rm -f /tmp/dbdump_shred_lite.py /tmp/dbdumps-clean.tar.gz; echo DB_CLEAN $(TS)"
+    "rm -f /tmp/dbdump_shred_lite.py /tmp/dbdumps-clean.tar.gz; echo DB_CLEAN $(date -u +%FT%T.%3NZ)"
   echo "[$(TS)] PHASE 5 done — drill artifacts cleaned (encrypted evidence archived in *-drill-evidence/)."
 }
 
