@@ -8,3 +8,14 @@ Host rrb-app-listing
     BatchMode yes
     ForwardAgent no
     ClearAllForwardings yes
+
+Host rrb-db-listing
+    HostName 10.11.20.5
+    User rrb-listing
+    IdentityFile ${CREDENTIALS_DIRECTORY}/db-listing
+    UserKnownHostsFile /etc/rrb/db_known_hosts
+    StrictHostKeyChecking yes
+    IdentitiesOnly yes
+    BatchMode yes
+    ForwardAgent no
+    ClearAllForwardings yes

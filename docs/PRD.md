@@ -139,21 +139,22 @@ Requirements use the product's internal IDs; policy mappings cite
 ### 6.4 Console
 
 **Dashboard stack (M4, [issue #5](https://github.com/umarhyl/rashomon/issues/5)).**
-React replaces Jinja for the four dashboard panels in the original
-software-layer plan. Flask serves the compiled React assets and a read-only
-JSON API through Gunicorn over TLS on `mgmt-01:8443`. The UI and API share
-the same MFA-protected origin. Node.js is needed only at build time.
+Grafana replaces the React dashboard (D-20). Flask remains a read-only JSON
+API through Gunicorn over TLS on `mgmt-01:8443`; Grafana accesses it through
+the Infinity data source and refreshes panels every five seconds. MFA for the
+Grafana access path remains pending and must be verified before claiming P-4.
 
-React refreshes the panels every five seconds. Flask reads schema-validated
-records from `/var/lib/rrb/` and uses `lib/policy_render.py` to supply the
-verbatim policy clause. React compares it with the recorded alert text at
-render time to display `MATCH`. Only `dash/puller.py` retrieves data from
-other hosts. The browser never receives backup credentials.
+Flask reads schema-validated records from `/var/lib/rrb/` and uses
+`lib/policy_render.py` to supply the verbatim policy clause. Grafana's
+data-source query compares it with the recorded alert text for `MATCH`.
+This server-side comparison deviates from the original plan's browser-side
+comparison; record the deviation in the report. Only `dash/puller.py`
+retrieves data from other hosts. Backup credentials never enter the browser.
 
 | ID | Requirement | Policy |
 |---|---|---|
 | F-13 | The console SHALL display: snapshot generations + freshness, live change-rate vs threshold, the alert feed, denied-action log, and restore progress | P-5b, P-7 |
-| F-14 | The console SHALL render each alert with its policy clause side-by-side, with a match indicator computed by string comparison at render time | P-5b |
+| F-14 | The console SHALL display each alert with its policy clause side-by-side, with a match indicator computed by string comparison in the Grafana query (D-20; differs from original browser-side requirement) | P-5b |
 | F-15 | Console access SHALL require MFA | P-4 |
 
 ## 7. Non-functional requirements

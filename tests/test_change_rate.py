@@ -62,8 +62,9 @@ def test_coverage_restarts_after_a_long_gap():
 def test_service_writes_samples_after_successful_polls(tmp_path, monkeypatch):
     from services.evaluator import pull
 
-    listings = iter([b"a\x001\x001\x00", b"a\x002\x001\x00"])
-    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: next(listings))
+    listings = {"rrb-app-listing": iter([b"a\x001\x001\x00", b"a\x002\x001\x00"]),
+                "rrb-db-listing": iter([b"b\x001\x001\x00", b"b\x001\x001\x00"])}
+    monkeypatch.setattr(subprocess, "check_output", lambda args, **kw: next(listings[args[-2]]))
     sleeps = iter([None])
 
     def sleep(_):
@@ -79,7 +80,7 @@ def test_service_writes_samples_after_successful_polls(tmp_path, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         pull.run(output)
     records = [json.loads(line) for line in (tmp_path / "change-rate.jsonl").read_text().splitlines()]
-    assert [record["file_count"] for record in records] == [1]
+    assert [(record["vm"], record["file_count"]) for record in records] == [("app-01", 1), ("db-01", 0)]
 
 
 def test_sample_write_failure_does_not_stop_polling(tmp_path, monkeypatch, capsys):
@@ -100,5 +101,5 @@ def test_sample_write_failure_does_not_stop_polling(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(pull.time, "sleep", sleep)
     with pytest.raises(KeyboardInterrupt):
         pull.run(tmp_path / "alerts.jsonl")
-    assert len(calls) == 3
+    assert len(calls) == 6
     assert "change-rate publish failed" in capsys.readouterr().err

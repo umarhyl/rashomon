@@ -1,5 +1,6 @@
 import json
 import subprocess
+import threading
 from pathlib import Path
 
 import jsonschema
@@ -7,7 +8,7 @@ import pytest
 
 from lib.wire import read_jsonl
 from services.evaluator import Evaluator
-from services.evaluator.pull import parse_listing, poll
+from services.evaluator.pull import parse_listing, poll, poll_all
 from services.poller_fwjournald import deny_rows
 
 
@@ -34,6 +35,55 @@ def test_poll_failure_is_not_mass_deletion(monkeypatch):
     assert alert["action"] == "abort+quarantine"
     assert ev.previous == baseline
     jsonschema.validate(alert, json.loads(Path("schemas/alert_record.json").read_bytes()))
+
+
+def test_db_listing_uses_dedicated_ssh_alias_and_detects_its_own_changes(monkeypatch):
+    ev = Evaluator("db-01", "/srv/dbdumps")
+    ev.observe({}, 0)
+    data = b"".join(f"dump-{i}\x001\x001\x00".encode() for i in range(201))
+
+    def listing(args, **kwargs):
+        assert args[-2:] == ["rrb-db-listing", "listing"]
+        assert kwargs["timeout"] == 15
+        return data
+
+    monkeypatch.setattr(subprocess, "check_output", listing)
+    alert = poll(ev)
+    assert alert["vm"] == "db-01" and alert["watched_tree"] == "/srv/dbdumps"
+    assert alert["file_count"] == 201 and alert["action"] == "abort+quarantine"
+    jsonschema.validate(alert, json.loads(Path("schemas/alert_record.json").read_bytes()))
+
+
+def test_poll_both_trees_independently_when_db_fails(monkeypatch):
+    app = Evaluator("app-01", "/srv/pubfiles")
+    db = Evaluator("db-01", "/srv/dbdumps")
+    app.observe({"a": (b"1", 1)}, 0)
+    db.observe({"b": (b"1", 1)}, 0)
+
+    def listing(args, **kwargs):
+        if args[-2] == "rrb-db-listing":
+            raise subprocess.TimeoutExpired(args, 15)
+        return b"a\x002\x001\x00"
+
+    monkeypatch.setattr(subprocess, "check_output", listing)
+    alerts = poll_all([app, db])
+    assert alerts[0] is None
+    assert alerts[1]["vm"] == "db-01" and alerts[1]["type"] == "sensor-offline"
+    assert app.change_rate["file_count"] == 1 and db.change_rate is None
+
+
+def test_polling_trees_runs_concurrently(monkeypatch):
+    from services.evaluator import pull
+
+    barrier = threading.Barrier(2, timeout=2)
+
+    def fake_poll(ev):
+        barrier.wait()
+        return ev.vm
+
+    monkeypatch.setattr(pull, "poll", fake_poll)
+    assert poll_all([Evaluator("app-01", "/srv/pubfiles"),
+                     Evaluator("db-01", "/srv/dbdumps")]) == ["app-01", "db-01"]
 
 
 def test_firewall_only_maps_matching_kernel_records():

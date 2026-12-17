@@ -1,5 +1,6 @@
 """Run on mgmt-01 with a dedicated, forced-command SSH listing account."""
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
 import subprocess
@@ -11,6 +12,8 @@ from lib.wire import append_jsonl
 from services.abort_helper import deliver
 from services.deny_alerts import publish
 from services.evaluator import Evaluator, _utc
+
+LISTING_HOSTS = {"app-01": "rrb-app-listing", "db-01": "rrb-db-listing"}
 
 
 def parse_listing(data: bytes) -> dict:
@@ -30,11 +33,12 @@ def parse_listing(data: bytes) -> dict:
 
 
 def poll(ev: Evaluator):
+    alias = LISTING_HOSTS[ev.vm]
     try:
         data = subprocess.check_output([
             "ssh", "-F", "/etc/rrb/ssh_config", "-T", "-o", "BatchMode=yes",
             "-o", "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes",
-            "rrb-app-listing", "listing",
+            alias, "listing",
         ], timeout=15, stdin=subprocess.DEVNULL)
         listing = parse_listing(data)
     except (OSError, subprocess.SubprocessError, ValueError) as error:
@@ -50,6 +54,12 @@ def poll(ev: Evaluator):
     return ev.observe(listing, time.time())
 
 
+def poll_all(evaluators):
+    with ThreadPoolExecutor(max_workers=len(evaluators)) as executor:
+        futures = [executor.submit(poll, evaluator) for evaluator in evaluators]
+        return [future.result() for future in futures]
+
+
 def run(output=None):
     pending = None
     if output is not None:
@@ -58,36 +68,39 @@ def run(output=None):
             body = render(ref, kind).strip()
             if not body or body.startswith("PENDING"):
                 raise RuntimeError(f"Unfinished alert policy for {kind}")
-    evaluator = Evaluator("app-01", "/srv/pubfiles")
-    offline = False
+    evaluators = [Evaluator("app-01", "/srv/pubfiles"), Evaluator("db-01", "/srv/dbdumps")]
+    offline = {ev.vm: False for ev in evaluators}
     while True:
         start = time.monotonic()
-        alert = poll(evaluator)
-        failed = alert is not None and alert["type"] == "sensor-offline"
-        if failed and offline:
-            alert = None
-        if pending is None:
-            if alert:
-                print(json.dumps(alert), flush=True)
-        else:
-            abort = alert and alert.get("action") == "abort+quarantine"
-            try:
-                if abort:
-                    pending.touch()
-                if alert:
-                    append_jsonl(output, alert)
-            finally:
-                # A failed alert write must not suppress containment.
-                if abort or pending.exists():
-                    deliver(pending)
-            if evaluator.change_rate is not None:
-                try:
-                    append_jsonl(Path(output).with_name("change-rate.jsonl"), evaluator.change_rate)
-                except OSError as error:
-                    print(f"change-rate publish failed: {error}", file=sys.stderr, flush=True)
+        abort_requested = False
+        try:
+            for evaluator, alert in zip(evaluators, poll_all(evaluators)):
+                failed = alert is not None and alert["type"] == "sensor-offline"
+                if failed and offline[evaluator.vm]:
+                    alert = None
+                if pending is None:
+                    if alert:
+                        print(json.dumps(alert), flush=True)
+                else:
+                    if alert and alert.get("action") == "abort+quarantine":
+                        abort_requested = True
+                        pending.touch()
+                    if alert:
+                        append_jsonl(output, alert)
+                offline[evaluator.vm] = failed
+        finally:
+            # A failed alert write must not suppress containment.
+            if pending is not None and (abort_requested or pending.exists()):
+                deliver(pending)
+        if pending is not None:
+            for evaluator in evaluators:
+                if evaluator.change_rate is not None:
+                    try:
+                        append_jsonl(Path(output).with_name("change-rate.jsonl"), evaluator.change_rate)
+                    except OSError as error:
+                        print(f"change-rate publish failed: {error}", file=sys.stderr, flush=True)
             for name in ("fw.jsonl", "azure.jsonl"):
                 publish(Path(output).with_name(name), Path(output))
-        offline = failed
         time.sleep(max(0, 30 - (time.monotonic() - start)))
 
 

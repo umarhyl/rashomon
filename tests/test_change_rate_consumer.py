@@ -164,6 +164,21 @@ def test_api_exposes_observation_coverage(tmp_path):
     assert change["observed_s"] == 30
 
 
+def test_api_reports_each_host_freshness_independently(tmp_path):
+    from dash.app import create_app
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    app = _sample(_utc(now - timedelta(seconds=180)), 1)
+    db = {**_sample(_utc(now), 2), "vm": "db-01", "watched_tree": "/srv/dbdumps"}
+    _write_samples(tmp_path, [app, db])
+    result = create_app(tmp_path).test_client().get("/api/change-rate").get_json()
+    sources = {source["vm"]: source for source in result["sources"]}
+    assert sources["app-01"]["stale"] is True
+    assert sources["db-01"]["stale"] is False
+    assert sources["app-01"]["file_count"] == 1
+    assert sources["db-01"]["file_count"] == 2
+
+
 def test_api_skips_invalid_change_rate_records_and_reports_unavailable(tmp_path):
     from dash.app import create_app
 

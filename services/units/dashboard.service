@@ -1,8 +1,8 @@
 # /etc/systemd/system/dashboard.service
-# M4: Flask API + compiled React assets via Gunicorn over TLS on 8443.
+# M4: read-only Flask API via Gunicorn over TLS on 8443.
 # Loopback only until an authenticated access path is configured.
 [Unit]
-Description=Rashomon dashboard (Flask + React) on mgmt-01
+Description=Rashomon read-only API on mgmt-01
 Wants=network-online.target
 After=network-online.target
 

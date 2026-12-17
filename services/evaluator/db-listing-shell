@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+[ "$#" -eq 2 ] && [ "$1" = "-c" ] &&
+  [ "$2" = "/usr/local/sbin/rrb-listing-shell" ] &&
+  [ "${SSH_ORIGINAL_COMMAND:-}" = "listing" ] || exit 1
+exec /usr/bin/find /srv/dbdumps -type f -printf '%P\0%T@\0%s\0'

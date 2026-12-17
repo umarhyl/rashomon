@@ -9,8 +9,13 @@ from services.evaluator import pull
 def drive(monkeypatch, output, *events):
     stream = iter(events)
     monkeypatch.setattr(pull, "render", lambda *_: "fixture")
-    monkeypatch.setattr(pull, "poll", lambda _: next(stream))
-    monkeypatch.setattr(pull.time, "sleep", lambda _: None)
+    monkeypatch.setattr(pull, "poll_all", lambda _: [next(stream), None])
+    remaining = iter(range(len(events)))
+    def sleep(_):
+        next(remaining)
+        if remaining.__length_hint__() == 0:
+            raise StopIteration
+    monkeypatch.setattr(pull.time, "sleep", sleep)
     with pytest.raises(StopIteration):
         pull.run(output)
 

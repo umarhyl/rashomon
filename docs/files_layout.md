@@ -2,10 +2,10 @@
 
 Owner: M4 · The dashboard is a PURE LOCAL FILE READER over these paths.
 `dash/puller.py` is the only network component (sftp tmp+rename atomic publish).
-The UI is React (compiled into `dash/static/`, built from `dash/frontend/`)
-served by Flask (`dash/app.py`) with a read-only JSON API; React polls every
-5 seconds and computes `MATCH` at render time from the recorded alert text
-and the clause returned by `lib/policy_render.py`. Node.js is build-time only.
+Grafana reads the read-only Flask JSON API (`dash/app.py`) through the
+Infinity data source. The data source compares the recorded alert text with
+the clause returned by `lib/policy_render.py`. See D-20 for the deviation
+from the original browser-side MATCH design.
 
 ```
 /var/lib/rrb/
