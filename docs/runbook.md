@@ -218,15 +218,13 @@ register the completed artifact in `evidence/E-REGISTER.md` with `P-6` and the
 actual evidence commit hash only after the drill passes. A passing drill must
 finish within 30 minutes.
 
-## Dashboard build, puller and service (M4)
+## Dashboard API, puller and Grafana (M4)
 
-The dashboard binds to loopback. An authenticated access path must be set up
+The API and Grafana bind to loopback. An authenticated access path must be set up
 and verified before remote use. TLS alone does not provide MFA.
 
 1. On mgmt-01 install `dash/requirements.txt` into `/opt/rrb-m4/.venv`
-   (`flask`, `gunicorn`, `jsonschema`). Node.js is only needed on the build
-   host: `cd dash/frontend && npm test && npm run build` refreshes the
-   committed compiled assets in `dash/static/`.
+   (`flask`, `gunicorn`, `jsonschema`).
 2. Copy `services/units/{puller.service,puller.timer,dashboard.service}` to
    `/etc/systemd/system/`, then `systemctl daemon-reload && systemctl
    enable --now puller.timer dashboard.service`.
@@ -238,14 +236,13 @@ and verified before remote use. TLS alone does not provide MFA.
    restricted to source `mgmt-01`, read-only SFTP and a `/var/lib/rrb`
    chroot. Puller validates against `schemas/` and is the single writer of
    `/var/lib/rrb/` on mgmt.
-4. Dashboard serves Flask + compiled React on `127.0.0.1:8443` over TLS.
-   The current self-signed certificate is for testing and requires browser
-   trust setup. An SSH local forward can reach it from an authenticated admin
-   host: `ssh -N -L 127.0.0.1:8443:127.0.0.1:8443 rrb-mgmt`. This does
-   not itself establish MFA. Configure and verify an MFA-protected access
-   path before treating P-4 as complete. Never expose credentials to the UI.
-5. Verify with `python3 -m dash.puller` once, then check `/api/state` and the
-   four panels (snapshots, change rate, alert MATCH feed, DENIED + restore).
+4. The API serves JSON on `127.0.0.1:8443` over TLS; Grafana listens on
+   `127.0.0.1:3000` and verifies that certificate. Access Grafana through
+   `ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 rrb-bastion`. SSH forwarding
+   alone does not establish MFA. Configure and verify an MFA-protected path
+   before treating P-4 as complete. Never expose credentials to the UI.
+5. Run `python3 -m dash.puller`, check `/api/state`, then verify all Grafana
+   panels. Follow [Grafana integration](../grafana/README.md).
 
 ## Timed restore drill (M4, S3)
 

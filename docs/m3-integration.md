@@ -5,21 +5,23 @@ fw-01. Do not use a personal or bootstrap account for the scheduled pulls.
 
 ## Read-only inputs
 
-The two alias names below belong in `/etc/rrb/ssh_config`
+The aliases below belong in `/etc/rrb/ssh_config`
 on mgmt-01. Each needs a restricted user, dedicated identity and verified
 host key. The remote owner must enforce a fixed command with no shell,
-forwarding or PTY. Both exporters must return nonzero on failure.
+forwarding or PTY. All exporters must return nonzero on failure.
 
 | Owner | SSH alias | Request | Required stdout |
 | --- | --- | --- | --- |
 | M2 + M3 on app-01 | rrb-app-listing | listing | Complete metadata for /srv/pubfiles using the format below |
+| M2 + M3 on db-01 | rrb-db-listing | listing | Complete metadata for /srv/dbdumps using the same format |
 | M1 on fw-01 | rrb-fw-journal | journal | Kernel journal JSON lines for the current boot matching the deployed deny prefix, including __CURSOR and _TRANSPORT |
 
 Expected exporter output can be produced with these fixed commands on the
 respective hosts. No caller-provided arguments are needed.
 
 ```sh
-find /srv/pubfiles -type f -printf '%P\0%T@\0%s\0'
+find /srv/pubfiles -type f -printf '%P\0%T@\0%s\0'  # app-01
+find /srv/dbdumps -type f -printf '%P\0%T@\0%s\0'   # db-01
 journalctl -k --no-pager -o json --grep='^fw PROD->BKUP DENY '
 ```
 
@@ -38,6 +40,15 @@ metadata. Restrict the key to mgmt-01, disable forwarding and PTY, and keep
 authorized keys root-owned. Install the [listing host block](../services/evaluator/ssh_config),
 pin app-01's verified host key, and provision the systemd `app-listing`
 credential separately from the firewall and abort keys.
+
+On db-01 install [db-listing-shell](../services/evaluator/db-listing-shell)
+as the same fixed shell and forced command for a dedicated `rrb-listing`
+account. It is pinned to `/srv/dbdumps` and accepts only `listing`. Grant
+only metadata traversal needed by that directory, use a separate DB listing
+key restricted to mgmt-01, and pin db-01's verified host key in
+`/etc/rrb/db_known_hosts`. Provision the `db-listing` systemd credential and
+the `rrb-db-listing` SSH block before restarting the evaluator: a failed DB
+listing is a fail-safe abort event. Revalidate both exporters after rebuild.
 
 On 15 December 2026, a dedicated listing account was installed on app-01.
 From mgmt-01, two listing pulls as `rrb-m3` returned identical metadata for
@@ -173,9 +184,15 @@ have unknown coverage. A write failure is logged without stopping detection or a
 
 The puller validates and ingests this stream, preserving the source spool and
 retaining the newest 120 samples in the dashboard cache. The API marks old
-data stale; the chart displays actual timestamps and gaps over 60 seconds.
+data stale independently for each VM; the chart shows app and DB series.
 The existing puller service has read access via the `rrb-m3` group. Deploying
 this producer and verifying access on the VM are separate steps.
+
+The DB evaluator watches dump files, not the running database's internal data.
+The frozen P-5a threshold remains strictly more than 200 distinct files in
+10 minutes per tree. A smaller number of encrypted or changed DB dumps will
+not trip mass-change; this limitation must not be represented as protection
+against every DB ransomware scenario.
 In service mode the evaluator also reads the two local deny spools after
 processing the listing and any abort request. It appends `fw-drop` alerts
 for firewall denials and `blob-delete-attempt` alerts for denied blob or

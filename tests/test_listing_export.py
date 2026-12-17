@@ -6,6 +6,7 @@ import pytest
 
 
 SCRIPT = Path("services/evaluator/listing-shell").resolve()
+DB_SCRIPT = Path("services/evaluator/db-listing-shell").resolve()
 
 
 def test_listing_sshd_requires_restricted_key_and_no_forwarding():
@@ -33,3 +34,12 @@ def test_listing_shell_rejects_interactive_invocation():
     result = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True)
     assert result.returncode != 0
     assert result.stdout == b""
+
+
+def test_db_listing_is_fixed_to_dump_tree_and_rejects_other_commands():
+    content = DB_SCRIPT.read_text()
+    assert "/srv/dbdumps" in content and "/srv/pubfiles" not in content
+    env = dict(os.environ, SSH_ORIGINAL_COMMAND="id")
+    result = subprocess.run(["sh", str(DB_SCRIPT), "-c", "/usr/local/sbin/rrb-listing-shell"],
+                            env=env, capture_output=True)
+    assert result.returncode != 0 and result.stdout == b""

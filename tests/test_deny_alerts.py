@@ -98,8 +98,9 @@ def test_evaluator_publishes_denials_after_containment(tmp_path, monkeypatch):
     append_jsonl(tmp_path / "fw.jsonl", denial())
     monkeypatch.setattr(pull, "render", lambda *_: "signed policy")
     monkeypatch.setattr(deny_alerts, "render", lambda *_: "signed policy")
-    monkeypatch.setattr(pull, "poll", lambda *_: {"type": "sensor-offline",
-                                                   "action": "abort+quarantine"})
+    monkeypatch.setattr(pull, "poll", lambda ev: {"type": "sensor-offline",
+                                                   "action": "abort+quarantine"}
+                        if ev.vm == "app-01" else None)
     calls = []
     monkeypatch.setattr(pull, "deliver", lambda *_: calls.append("abort"))
     monkeypatch.setattr(pull.time, "sleep", lambda *_: (_ for _ in ()).throw(StopIteration))

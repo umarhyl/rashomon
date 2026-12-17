@@ -1,9 +1,8 @@
-"""M4 Flask dashboard API (F-13, F-14, P-5b, P-7).
+"""M4 read-only Flask API (F-13, F-14, P-5b, P-7).
 
 Pure local-file reader of /var/lib/rrb (docs/files_layout.md). Serves the
-compiled React assets plus a read-only JSON API through Gunicorn on
-mgmt-01:8443. Alert clause text comes from lib/policy_render.py; the browser
-compares it with the recorded text at render time to show MATCH.
+read-only JSON API through Gunicorn on mgmt-01:8443. Alert clause text comes
+from lib/policy_render.py for comparison by the Grafana data source.
 """
 from __future__ import annotations
 
@@ -12,13 +11,11 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, jsonify, send_from_directory
+from flask import Flask, jsonify
 
 from dash.puller import CHANGE_RATE_LIMIT, valid_record
 from lib.policy_render import render
 
-ROOT = Path(__file__).resolve().parents[1]
-STATIC_DIR = ROOT / "dash" / "static"
 RTO_TARGET_S = 1800
 RPO_FRESH_S = 24 * 60 * 60
 CHANGE_RATE_THRESHOLD_FILES = 200
@@ -100,9 +97,24 @@ def _load_change_rate(root: Path, now: datetime | None = None) -> dict:
     ]
     samples.sort(key=lambda r: (_parse_ts(r["ts"]), json.dumps(r, sort_keys=True)))
     samples = samples[-CHANGE_RATE_LIMIT:]
+    sources = []
+    for vm, tree in (("app-01", "/srv/pubfiles"), ("db-01", "/srv/dbdumps")):
+        latest_source = next((s for s in reversed(samples) if s["vm"] == vm), None)
+        source_age = None
+        if latest_source is not None:
+            source_age = max(0, int((now - _parse_ts(latest_source["ts"])).total_seconds()))
+        sources.append({
+            "vm": vm, "watched_tree": tree, "available": latest_source is not None,
+            "stale": source_age is None or source_age > CHANGE_RATE_STALE_S,
+            "age_seconds": source_age,
+            "latest_ts": latest_source["ts"] if latest_source else None,
+            "file_count": latest_source["file_count"] if latest_source else None,
+            "observed_s": latest_source.get("observed_s") if latest_source else None,
+        })
     base = {
         "threshold_files": CHANGE_RATE_THRESHOLD_FILES,
         "window_s": CHANGE_RATE_WINDOW_S,
+        "sources": sources,
     }
     if not samples:
         return {
@@ -247,7 +259,7 @@ def dashboard_state(root: Path) -> dict:
 
 
 def create_app(data_root=None) -> Flask:
-    app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
+    app = Flask(__name__, static_folder=None)
     root = Path(
         data_root
         if data_root is not None
@@ -261,10 +273,6 @@ def create_app(data_root=None) -> Flask:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
-
-    @app.get("/")
-    def index():
-        return send_from_directory(str(STATIC_DIR), "index.html")
 
     @app.get("/api/state")
     def api_state():

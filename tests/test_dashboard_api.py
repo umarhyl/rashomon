@@ -6,7 +6,6 @@ Azure credentials or live hosts are needed (D1).
 from __future__ import annotations
 
 import json
-import re
 import shutil
 from pathlib import Path
 
@@ -166,19 +165,11 @@ def test_api_is_read_only(tmp_path):
     assert client.delete("/api/alerts").status_code == 405
 
 
-def test_flask_serves_compiled_react_assets(tmp_path):
+def test_flask_exposes_only_api_not_old_dashboard(tmp_path):
     from dash.app import create_app
 
     root = _build_root(tmp_path)
     client = create_app(root).test_client()
-    response = client.get("/")
-    assert response.status_code == 200
-    html = response.get_data(as_text=True)
-    assert '<div id="root">' in html
-    assert "/static/" in html
-    match = re.search(r'src="(/static/[^"]+\.js)"', html)
-    assert match, "compiled React entry script not referenced from index.html"
-    asset = client.get(match.group(1))
-    assert asset.status_code == 200
-    assert len(asset.data) > 100
+    assert client.get("/").status_code == 404
+    assert client.get("/static/assets/app.js").status_code == 404
     assert client.get("/api/state").headers.get("Cache-Control") == "no-store"

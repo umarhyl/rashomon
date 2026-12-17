@@ -142,3 +142,9 @@ comparing recorded alert text with the clause supplied by
 lives in `dash/static/`. | Rejected: Jinja server-rendered templates (issue
 #5 design update; a 5 s fetch-polling React UI keeps the same local-file
 dashboard contract without adding a backend state service).
+
+D-20 | 2026-12-17 | At the project owner's request, Grafana replaces the
+React dashboard. Flask remains a loopback-only, read-only JSON API, and the
+existing puller and evaluator remain in place. Infinity compares alert and
+policy strings server-side; this deviates from the original browser-side
+MATCH requirement and must be disclosed. MFA for Grafana access is pending.

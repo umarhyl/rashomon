@@ -95,3 +95,14 @@ then between batches with no snapshot added to the next repo. Separately
 check the snapshot count for a running batch interrupted during the drill
 and verify that at least two clean generations remain. Confirm both
 receivers and service state before authorizing any recovery or reset.
+
+On 17 December a rebuild left the backup abort receiver and its pinned host
+key absent or stale. During a confirmed simulation, mgmt retained the pending
+abort and app marker while the backup receiver was unreachable. Backup was
+manually stopped and runtime-masked, then the restricted receiver and
+out-of-band-verified host pin were restored; the evaluator confirmed both
+endpoints. The team confirmed the simulation had ended, and all 321 app and
+3 DB baseline files matched before the markers and mask were cleared. A
+subsequent backup created new snapshots for both repositories. Rebuild must
+also restore and verify this receiver and its host key; the existing rebuild
+playbook does not yet provision them automatically.
