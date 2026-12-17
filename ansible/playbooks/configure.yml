@@ -212,7 +212,27 @@
         - { path: /etc/rrb, mode: "0755" }
         - { path: /srv/sftp, mode: "0755" }
         - { path: /srv/sftp/.ssh, mode: "0755" }
-        - { path: "{{ rrb_sftp_mount_path }}", mode: "0755" }
+
+    - name: Check whether the prod read-only mount is already active
+      ansible.builtin.command:
+        argv:
+          - mountpoint
+          - -q
+          - "{{ rrb_sftp_mount_path }}"
+      register: rrb_sftp_mount_active
+      changed_when: false
+      failed_when: false
+
+    # an already-mounted read-only bind refuses chown; ownership was set
+    # before mounting and is immutable while mounted
+    - name: Create the SFTP mountpoint when not yet mounted
+      ansible.builtin.file:
+        path: "{{ rrb_sftp_mount_path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: rrb_sftp_mount_active.rc != 0
 
     - name: Install the backup public key as a forced, read-only SFTP key
       ansible.builtin.copy:
