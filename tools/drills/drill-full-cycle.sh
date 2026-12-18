@@ -28,7 +28,11 @@ BKUP_VM=(-g rrg-peer -n bkup-01)
 MGMT_VM=(-g rrg-peer -n mgmt-01)
 TS() { date -u +%FT%T.%3NZ; }
 ASSUME_YES=0
-[[ "${2:-}" == "--yes" || "${3:-}" == "--yes" ]] && ASSUME_YES=1
+DRILL_SSH=0
+for a in "$@"; do
+  [[ "$a" == "--yes" ]] && ASSUME_YES=1
+  [[ "$a" == "--ssh" ]] && DRILL_SSH=1
+done
 
 STEP=0
 step() { STEP=$((STEP+1)); echo ""; echo "── [$STEP] $* [$(TS)]"; }
@@ -63,12 +67,26 @@ vmrun() {  # vmrun <subscription> <label> <vm-args...> <script-as-last-arg>
   local sub="$1" label="$2"; shift 2
   local script="${@: -1}"
   local -a vmargs=("${@:1:$#-1}")
-  az account set --subscription "$sub" >/dev/null
-  say "$label — executing..."
-  local out
-  out=$(az vm run-command invoke "${vmargs[@]}" --command-id RunShellScript \
-    --scripts "$script" --query 'value[0].message' -o tsv 2>&1) || { echo "    └─ COMMAND FAILED:"; echo "$out" | head -20; exit 1; }
-  echo "$out" | tr -d '\r' | grep -v "^Enable succeeded" | sed 's/^/    /'
+  # extract VM name from az args (-g <rg> -n <name>)
+  local vm_name=""
+  for ((i=0; i<${#vmargs[@]}; i++)); do
+    if [[ "${vmargs[$i]}" == "-n" ]]; then vm_name="${vmargs[$((i+1))]}"; break; fi
+  done
+  if [[ $DRILL_SSH -eq 1 && -n "$vm_name" ]]; then
+    say "$label — executing (SSH to $vm_name)..."
+    local out
+    out=$(echo "$script" | ssh -o BatchMode=yes "$vm_name" "sudo bash -s" 2>&1) \
+      || { echo "    └─ COMMAND FAILED:"; echo "$out" | head -20; exit 1; }
+    echo "$out" | sed 's/^/    /'
+  else
+    az account set --subscription "$sub" >/dev/null
+    say "$label — executing..."
+    local out
+    out=$(az vm run-command invoke "${vmargs[@]}" --command-id RunShellScript \
+      --scripts "$script" --query 'value[0].message' -o tsv 2>&1) \
+      || { echo "    └─ COMMAND FAILED:"; echo "$out" | head -20; exit 1; }
+    echo "$out" | tr -d '\r' | grep -v "^Enable succeeded" | sed 's/^/    /'
+  fi
 }
 
 REPO_TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -209,9 +227,9 @@ phase_recover() {
   vmrun "$PEER_SUB" "clean-tree check" "${BKUP_VM[@]}" \
     "echo APP_LOCKED_IN_RESTORE=\$(find /var/tmp/drill-recovery/app -name '*.cryptlock' | wc -l); echo DB_SHREDDED_IN_RESTORE=\$(find /var/tmp/drill-recovery/db -name '*.shredded' | wc -l)"
 
-  step "Package both clean trees as tarballs (in /tmp — /var/tmp is sticky-bit protected)"
+  step "Package both clean trees as tarballs (in /tmp — rm old first, then sudo tar)"
   vmrun "$PEER_SUB" "tar packaging" "${BKUP_VM[@]}" \
-    "set -e; sudo bash -c 'tar -C /var/tmp/drill-recovery/app/mnt/pull/app-01 -czf /tmp/pubfiles-clean.tar.gz . && tar -C /var/tmp/drill-recovery/db/mnt/pull/db-01 -czf /tmp/dbdumps-clean.tar.gz . && chown azureuser:azureuser /tmp/pubfiles-clean.tar.gz /tmp/dbdumps-clean.tar.gz && sha256sum /tmp/pubfiles-clean.tar.gz /tmp/dbdumps-clean.tar.gz'"
+    "sudo bash -c 'rm -f /tmp/pubfiles-clean.tar.gz /tmp/dbdumps-clean.tar.gz; tar -C /var/tmp/drill-recovery/app/mnt/pull/app-01 -czf /tmp/pubfiles-clean.tar.gz . && tar -C /var/tmp/drill-recovery/db/mnt/pull/db-01 -czf /tmp/dbdumps-clean.tar.gz . && chown azureuser:azureuser /tmp/pubfiles-clean.tar.gz /tmp/dbdumps-clean.tar.gz && sha256sum /tmp/pubfiles-clean.tar.gz /tmp/dbdumps-clean.tar.gz'"
   echo ""
   echo "════ [$(TS)] PHASE 4 COMPLETE — tarballs staged on bkup-01:/tmp ════"
   say ">>> NEXT: fetch to laptop and push to VMs, then run recover-push. Commands:"
@@ -268,17 +286,13 @@ phase_recover_push() {
 phase_verify() {
   echo "════ [$(TS)] PHASE 5: VERIFY (content assertions — E-20 lesson: content, not success codes) ════"
   STEP=0
-  step "bkup-01: lift ABORT flag + unmask restic-backup (both mask layers)"
+  step "bkup-01: lift ABORT flag + unmask restic-backup + reset timer state"
   vmrun "$PEER_SUB" "unfence pipeline" "${BKUP_VM[@]}" \
-    "rm -f /srv/agent/ABORT; systemctl unmask --runtime restic-backup.service 2>/dev/null || true; systemctl unmask restic-backup.service 2>/dev/null || true; systemctl daemon-reload; ls /srv/agent/ABORT 2>/dev/null || echo ABORT_CLEARED"
+    "rm -f /srv/agent/ABORT; systemctl unmask --runtime restic-backup.service 2>/dev/null || true; systemctl unmask restic-backup.service 2>/dev/null || true; systemctl daemon-reload; systemctl reset-failed restic-backup.timer restic-backup.service 2>/dev/null || true; systemctl is-active restic-backup.timer; ls /srv/agent/ABORT 2>/dev/null || echo ABORT_CLEARED"
 
-  step "bkup-01: run a fresh backup of the restored trees"
+  step "bkup-01: run a fresh backup + assert it completed (oneshot blocks until done)"
   vmrun "$PEER_SUB" "restic-backup run" "${BKUP_VM[@]}" \
-    "systemctl start restic-backup.service; sleep 5; state=\$(systemctl is-active restic-backup.service || true); echo BACKUP_SERVICE_STATE=\$state"
-
-  step "Assert the backup service actually ran (not silently skipped)"
-  vmrun "$PEER_SUB" "service-state assertion" "${BKUP_VM[@]}" \
-    "state=\$(systemctl is-active restic-backup.service || true); echo STATE=\$state; [ \"\$state\" = \"active\" ] || [ \"\$state\" = \"activating\" ] || { echo \"VERIFY_FAIL: backup service did not start (\$state)\"; exit 1; }; (systemctl is-active --quiet restic-backup.service && sleep 8) || true; echo BACKUP_RAN=yes"
+    "export HOME=/tmp; systemctl start restic-backup.service; rc=\$?; [ \$rc -eq 0 ] || { echo 'VERIFY_FAIL: restic-backup.service exited rc='\$rc; exit 1; }; journalctl -u restic-backup.service --since '1 min ago' -n 3 --no-pager 2>/dev/null | grep -q 'Finished' && echo BACKUP_RAN=yes || { echo 'VERIFY_FAIL: backup service completed but no Finished in journal'; exit 1; }"
 
   step "Assert the NEWEST snapshot has CONTENT (>100 entries — the E-20 gate)"
   vmrun "$PEER_SUB" "snapshot content assertion" "${BKUP_VM[@]}" \
@@ -316,6 +330,34 @@ case "${1:-}" in
   recover)      shift; phase_recover "$@" ;;
   recover-push) phase_recover_push ;;
   verify)       phase_verify ;;
+  full)
+    shift
+    SNAP_APP="${1:-}" SNAP_DB="${2:-}"
+    phase_deploy
+    phase_attack
+    phase_abort
+    if [[ -z "$SNAP_APP" || -z "$SNAP_DB" ]]; then
+      echo ""
+      echo "FULL: capture pre-attack snapshot IDs, then resume:"
+      echo "  $0 full <snap-app> <snap-db> [--ssh] [--yes]"
+      echo "  (or run the remaining phases individually)"
+      echo "  SNAP_APP=$SNAP_APP SNAP_DB=$SNAP_DB"
+      exit 0
+    fi
+    phase_recover "$SNAP_APP" "$SNAP_DB"
+    say "auto-pushing tarballs: bkup-01 -> laptop -> app-01/db-01"
+    scp -q bkup-01:/tmp/pubfiles-clean.tar.gz bkup-01:/tmp/dbdumps-clean.tar.gz /tmp/ \
+      || { echo "    └─ VERIFY_FAIL: scp from bkup-01 failed"; exit 1; }
+    scp -q /tmp/pubfiles-clean.tar.gz app-01:/tmp/ \
+      || { echo "    └─ VERIFY_FAIL: scp to app-01 failed"; exit 1; }
+    scp -q /tmp/dbdumps-clean.tar.gz db-01:/tmp/ \
+      || { echo "    └─ VERIFY_FAIL: scp to db-01 failed"; exit 1; }
+    result "tarballs pushed to both VMs"
+    phase_recover_push
+    phase_verify
+    echo ""
+    echo "════ [$(TS)] FULL CYCLE COMPLETE ════"
+    ;;
   *)
     cat <<'USAGE'
 drill-full-cycle.sh — rehearsal/drill automation (operator-gated phases)
@@ -327,10 +369,16 @@ drill-full-cycle.sh — rehearsal/drill automation (operator-gated phases)
   recover <snap-app> <snap-db> extract clean trees from pre-attack snapshots
   recover-push                push restored trees + remount/verify the app bind (E-20)
   verify                      fresh backup + CONTENT assertions + WORM copy + integrity check + cleanup
+  full [snap-app] [snap-db]   run ALL phases end-to-end (auto-pushes tarballs mid-recovery)
+
+Options:
+  --ssh    use SSH (ControlMaster) instead of az run-command — instant vs ~30s/call
+  --yes    auto-confirm all gates
 
 Every phase prints numbered steps with before/after state; every assertion
 fails LOUDLY (VERIFY_FAIL + exit 1) instead of skipping. Destructive phases
 have a gate; pass --yes to skip the prompt.
+
 NOT the graded demo runner (D-10): the operator runs each phase by hand.
 USAGE
     exit 1 ;;
