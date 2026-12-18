@@ -35,6 +35,19 @@ step() { STEP=$((STEP+1)); echo ""; echo "── [$STEP] $* [$(TS)]"; }
 say() { echo "    $*"; }
 result() { echo "    └─ $*"; }
 
+preflight_ssh() {
+  if ! ssh -o BatchMode=yes -o ConnectTimeout=5 mgmt-01 'true' 2>/dev/null; then
+    echo ""
+    echo "PREFLIGHT FAIL: SSH to mgmt-01 not authenticated."
+    echo "  MFA is active — establish the ControlMaster session first:"
+    echo "    ssh mgmt-01  (type the MFA code once)"
+    echo "  Then re-run this script. All SSH calls will ride the master for 2h."
+    echo "  (az run-command calls are unaffected — only SSH/scp need this.)"
+    exit 1
+  fi
+}
+preflight_ssh
+
 gate() {  # gate <message> — operator confirmation for destructive steps
   echo ""
   echo "GATE: $1"
@@ -46,14 +59,16 @@ gate() {  # gate <message> — operator confirmation for destructive steps
   fi
 }
 
-vmrun() {  # vmrun <subscription> <label> <vm-args...> -- <script>
+vmrun() {  # vmrun <subscription> <label> <vm-args...> <script-as-last-arg>
   local sub="$1" label="$2"; shift 2
+  local script="${@: -1}"
+  local -a vmargs=("${@:1:$#-1}")
   az account set --subscription "$sub" >/dev/null
   say "$label — executing..."
   local out
-  out=$(az vm run-command invoke "$@" --command-id RunShellScript \
-    --scripts "$@" 2>&1) || { echo "    └─ COMMAND FAILED:"; echo "$out" | grep -v "Enable succeeded" | head -20; exit 1; }
-  echo "$out" | tr -d '\r' | grep -v "Enable succeeded" | sed 's/^/    /'
+  out=$(az vm run-command invoke "${vmargs[@]}" --command-id RunShellScript \
+    --scripts "$script" --query 'value[0].message' -o tsv 2>&1) || { echo "    └─ COMMAND FAILED:"; echo "$out" | head -20; exit 1; }
+  echo "$out" | tr -d '\r' | grep -v "^Enable succeeded" | sed 's/^/    /'
 }
 
 REPO_TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -217,29 +232,34 @@ phase_recover_push() {
   [[ -n "$d" ]] || { echo "    └─ VERIFY_FAIL: dbdumps-clean.tar.gz missing on db-01 — run the recover fetch/push first"; exit 1; }
   result "both tarballs present"
 
-  step "app-01: archive encrypted state as drill evidence"
+  step "app-01: archive encrypted state as drill evidence (timestamped dir, mv must succeed)"
   vmrun "$HUB_SUB" "archive encrypted state" "${APP_VM[@]}" \
-    "mkdir -p /srv/pubfiles-drill-evidence && mv /srv/pubfiles/* /srv/pubfiles-drill-evidence/ 2>/dev/null || true; echo EVIDENCE_FILES=\$(find /srv/pubfiles-drill-evidence -type f | wc -l)"
+    "EV=\$(printf '/srv/pubfiles-drill-evidence-%s' \"\$(date -u +%Y%m%dT%H%M%SZ)\"); mkdir -p \"\$EV\" && mv /srv/pubfiles/* \"\$EV\"/; rc=\$?; echo EVIDENCE_DIR=\$EV; echo EVIDENCE_FILES=\$(find \"\$EV\" -type f | wc -l); [ \$rc -eq 0 ] || { echo 'VERIFY_FAIL: evidence archive mv failed'; exit 1; }"
 
-  step "app-01: extract the clean tree + restore ownership"
+  step "app-01: extract the clean tree + restore ownership (asserts zero attack artifacts)"
   vmrun "$HUB_SUB" "extract clean app tree" "${APP_VM[@]}" \
-    "set -e; tar -C /srv/pubfiles -xzf /tmp/pubfiles-clean.tar.gz && chown -R appuser:appuser /srv/pubfiles && echo APP_RESTORED=\$(find /srv/pubfiles -type f | wc -l) files; echo APP_LOCKED_LEFT=\$(find /srv/pubfiles -name '*.cryptlock' | wc -l)"
+    "set -e; tar -C /srv/pubfiles -xzf /tmp/pubfiles-clean.tar.gz && chown -R appuser:appuser /srv/pubfiles && echo APP_RESTORED=\$(find /srv/pubfiles -type f | wc -l) files; locked=\$(find /srv/pubfiles -name '*.cryptlock' | wc -l); echo APP_LOCKED_LEFT=\$locked; [ \"\$locked\" -eq 0 ] || { echo \"VERIFY_FAIL: \$locked cryptlock files survived the recovery\"; exit 1; }"
 
   step "app-01: RE-MOUNT the chroot bind (E-20: any tree recreation invalidates it)"
   vmrun "$HUB_SUB" "bind remount" "${APP_VM[@]}" \
     "umount /srv/sftp/pubfiles 2>/dev/null || umount -l /srv/sftp/pubfiles 2>/dev/null || true; mount --bind /srv/pubfiles /srv/sftp/pubfiles && mount -o remount,bind,ro /srv/sftp/pubfiles && mount | grep 'sftp/pubfiles'"
 
-  step "app-01: VERIFY the bind is live and non-empty (the E-20 gate)"
+  step "app-01: VERIFY the bind is live and holds the full clean tree (the E-20 gate)"
   vmrun "$HUB_SUB" "bind assertion" "${APP_VM[@]}" \
-    "n=\$(ls /srv/sftp/pubfiles | wc -l); echo BIND_ENTRIES=\$n; [ \"\$n\" -gt 0 ] || { echo 'VERIFY_FAIL: app bind mount empty after recovery ('\''\$n'\'' entries)'; exit 1; }; echo BIND_GATE=PASSED"
+    "n=\$(find /srv/sftp/pubfiles -type f 2>/dev/null | wc -l); echo BIND_FILES=\$n; [ \"\$n\" -eq 321 ] || { echo \"VERIFY_FAIL: app bind view has \$n files (expected 321) — stale or wrong mount\"; exit 1; }; echo BIND_GATE=PASSED"
 
-  step "db-01: archive shredded state + extract the clean tree"
+  step "db-01: archive shredded state + extract the clean tree (timestamped dir, asserts zero artifacts)"
   vmrun "$HUB_SUB" "db tree recovery" "${DB_VM[@]}" \
-    "set -e; mkdir -p /srv/dbdumps-drill-evidence && mv /srv/dbdumps/* /srv/dbdumps-drill-evidence/ 2>/dev/null || true; tar -C /srv/dbdumps -xzf /tmp/dbdumps-clean.tar.gz && chown -R dbuser:dbuser /srv/dbdumps 2>/dev/null || chown -R azureuser:azureuser /srv/dbdumps; echo DB_RESTORED=\$(find /srv/dbdumps -type f | wc -l) files; echo DB_SHREDDED_LEFT=\$(find /srv/dbdumps -name '*.shredded' | wc -l)"
+    "set -e; EV=\$(printf '/srv/dbdumps-drill-evidence-%s' \"\$(date -u +%Y%m%dT%H%M%SZ)\"); mkdir -p \"\$EV\" && mv /srv/dbdumps/* \"\$EV\"/; rc=\$?; echo EVIDENCE_DIR=\$EV; tar -C /srv/dbdumps -xzf /tmp/dbdumps-clean.tar.gz && chown -R dbuser:dbuser /srv/dbdumps 2>/dev/null || chown -R azureuser:azureuser /srv/dbdumps; echo DB_RESTORED=\$(find /srv/dbdumps -type f | wc -l) files; shredded=\$(find /srv/dbdumps -name '*.shredded' | wc -l); echo DB_SHREDDED_LEFT=\$shredded; [ \"\$shredded\" -eq 0 ] || { echo \"VERIFY_FAIL: \$shredded shredded files survived the recovery\"; exit 1; }; [ \$rc -eq 0 ] || { echo 'VERIFY_FAIL: evidence archive mv failed'; exit 1; }"
 
   step "Confirm the pull chain sees clean data on bkup-01"
   vmrun "$PEER_SUB" "pull-chain content check" "${BKUP_VM[@]}" \
     "sleep 2; echo PULL_APP_FILES=\$(find /mnt/pull/app-01 -type f 2>/dev/null | wc -l); echo PULL_DB_FILES=\$(find /mnt/pull/db-01 -type f 2>/dev/null | wc -l); echo PULL_APP_LOCKED=\$(find /mnt/pull/app-01 -name '*.cryptlock' 2>/dev/null | wc -l)"
+  say ">>> KNOWN BEHAVIOR: the restore itself re-trips mass-change (a ~250-file burst"
+  say "    crosses the 200/10min threshold). The evaluator cannot distinguish a legitimate"
+  say "    restore from an attack — by design. Say it aloud; it is a feature of the story."
+  say ">>> NOTE: the dashboard 'Latest restore' panel does NOT update from this phase —"
+  say "    it is fed only by Act 4 (restore.sh on restore-01, the timed RTO drill)."
   echo ""
   echo "════ [$(TS)] PHASE 4b COMPLETE — both trees restored clean, bind verified, pull chain sees clean data ════"
 }
@@ -268,9 +288,9 @@ phase_verify() {
   vmrun "$PEER_SUB" "worm-copy run" "${BKUP_VM[@]}" \
     "systemctl start worm-copy.service; sleep 15; tail -4 /var/log/rrb/restic-wrapper.jsonl"
 
-  step "Baseline verification via the snapshots-cache integrity layer (PR #32)"
+  step "Assert integrity-layer verdict: every check file must be 'verified' (PR #32)"
   vmrun "$PEER_SUB" "integrity layer check" "${BKUP_VM[@]}" \
-    "systemctl start snapshots-cache.service 2>/dev/null; sleep 5; for f in /var/lib/rrb/snapshots/check-*.json; do if [ -f \"\$f\" ]; then python3 -c \"import json; d=json.load(open('\$f')); print('CHECK', d['vm'], d['snapshot_id'][:8], d['status'], 'matched=' + str(d['matched_files']), 'missing=' + str(d['missing_files']))\"; fi; done"
+    "systemctl start snapshots-cache.service 2>/dev/null; sleep 8; fail=0; for f in /var/lib/rrb/snapshots/check-*.json; do if [ -f \"\$f\" ]; then out=\$(python3 -c \"import json; d=json.load(open('\$f')); print(d['vm'], d['status'], 'matched=' + str(d['matched_files']), 'extra=' + str(d['extra_files']))\"); echo CHECK \$out; echo \"\$out\" | grep -q ' verified ' || fail=1; fi; done; [ \"\$fail\" -eq 0 ] || { echo 'VERIFY_FAIL: integrity layer reports mismatch — newest backup does not match the anchored baseline'; exit 1; }; echo INTEGRITY_GATE=PASSED"
 
   step "app-01: lift ABORT + remove drill artifacts (simulators, tarballs)"
   vmrun "$HUB_SUB" "app-01 cleanup" "${APP_VM[@]}" \
