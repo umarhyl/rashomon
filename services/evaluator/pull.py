@@ -106,7 +106,7 @@ def run(output=None):
                 publish_checks(Path("/var/lib/rrb/snapshots"), Path(output).with_name("backup-events.jsonl"))
             except (OSError, ImportError, ValueError) as error:
                 print(f"backup event publish failed: {error}", file=sys.stderr, flush=True)
-        time.sleep(max(0, 30 - (time.monotonic() - start)))
+        time.sleep(max(0, 10 - (time.monotonic() - start)))
 
 
 if __name__ == "__main__":
